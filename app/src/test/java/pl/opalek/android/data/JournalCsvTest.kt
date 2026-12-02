@@ -4,7 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import pl.opalek.android.domain.BoilerChange
 import pl.opalek.android.domain.BoilerField
+import pl.opalek.android.domain.BoilerRevision
 import pl.opalek.android.domain.Entry
 import pl.opalek.android.domain.FuelPrice
 import pl.opalek.android.domain.FuelPurchase
@@ -62,6 +64,50 @@ class JournalCsvTest {
 
         val missingPurchase = csv.lineSequence().filterNot { it.startsWith("zakup,") }.joinToString("\n")
         assertThrows(InvalidBackup::class.java) { JournalCsv.read(missingPurchase.reader()) }
+    }
+
+    @Test
+    fun `backup preserves dated boiler changes with previous new and cleared values`() {
+        val first = BoilerRevision(
+            1, Instant.parse("2025-11-01T06:15:00Z"),
+            listOf(BoilerChange(BoilerField.NOTES, null, "Notatka, wstępna\nWiersz drugi")),
+        )
+        val second = BoilerRevision(
+            2, Instant.parse("2025-11-01T07:45:00Z"),
+            listOf(
+                BoilerChange(BoilerField.BOILER, "Model A", "Model B"),
+                BoilerChange(BoilerField.NOTES, "Notatka, wstępna\nWiersz drugi", null),
+            ),
+        )
+        val data = JournalBackup(emptyList(), mapOf(BoilerField.BOILER to "Model B"), listOf(second, first))
+        val csv = StringWriter().also { JournalCsv.write(data, it) }.toString()
+        assertEquals(data, JournalCsv.read(csv.reader()))
+    }
+
+    @Test
+    fun `restore keeps the ten latest boiler saves`() {
+        val history = (1L..12L).map { id ->
+            BoilerRevision(
+                id, Instant.ofEpochSecond(id),
+                listOf(BoilerChange(BoilerField.NOTES, "Wersja ${id - 1}", "Wersja $id")),
+            )
+        }
+        val data = JournalBackup(emptyList(), mapOf(BoilerField.NOTES to "Wersja 12"), history)
+        val csv = StringWriter().also { JournalCsv.write(data, it) }.toString()
+        assertEquals((12L downTo 3L).toList(), JournalCsv.read(csv.reader()).boilerHistory?.map { it.id })
+    }
+
+    @Test
+    fun `imports v3 copies with boiler settings and no history column`() {
+        val header = "typ,id,sezon_id,nazwa,zapas,dokupione,aktywny,utworzono,data,worki,notatka," +
+            "cena_gr,masa_worka_g,worki_w_stawce,partia_id,masa_zakupu_g,zaplacono_gr,w_zapasie_poczatkowym"
+        val row = MutableList(18) { "" }
+        row[0] = "kociol"
+        row[3] = "BOILER"
+        row[10] = "Model testowy"
+        val backup = JournalCsv.read((header + "\n" + row.joinToString(",")).reader())
+        assertEquals(mapOf(BoilerField.BOILER to "Model testowy"), backup.boiler)
+        assertNull(backup.boilerHistory)
     }
 
     @Test

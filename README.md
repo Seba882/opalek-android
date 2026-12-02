@@ -52,13 +52,13 @@ W formularzu **Wsypałem worki** możesz wybrać partię. Opałek przeliczy jej 
 
 ## Parametry kotła
 
-Wejdź w **Ustawienia → Parametry kotła**, aby zapisać model kotła i sterownika, harmonogram, parametry grzania i podtrzymania, temperatury, histerezę oraz zabezpieczenia. Pola przyjmują też zakresy. Po uzupełnieniu wybierz **Zapisz parametry**.
+Wejdź w **Ustawienia → Parametry kotła**, aby zapisać model kotła i sterownika, harmonogram, parametry grzania i podtrzymania, temperatury, histerezę oraz zabezpieczenia. Pola przyjmują też zakresy. Po uzupełnieniu wybierz **Zapisz parametry**. Karta **Zapisane parametry** pod formularzem pokazuje bieżący zapis. **Historia zmian** przechowuje 10 ostatnich zapisów i pokazuje datę oraz wartości sprzed i po zmianie.
 
 ## Kopie zapasowe
 
 - **Na urządzeniu.** Wybierz **Ustawienia → Kopie zapasowe → Zapisz lokalnie**, a następnie wskaż folder na telefonie. **Przywróć lokalnie** pozwala wskazać zapisany CSV.
 - **Na Dysku Google.** Wybierz **Zapisz na Dysku**, aby przekazać plik CSV bezpośrednio do aplikacji Dysk Google. W Dysku wybierz konto i folder, a potem zatwierdź przesłanie. Przy **Przywróć z Dysku** otwórz menu miejsc i wybierz plik z Dysku Google. Do obu operacji potrzebujesz aplikacji Dysk z zalogowanym kontem.
-- **Przywracanie.** Poprawny plik zastępuje sezony, wpisy i zakupy w jednej operacji. Kopia z wersji 1.2 obejmuje również parametry kotła. CSV jest kodowany w UTF-8 i zawiera daty ISO, identyfikatory, notatki i zapisane ceny. Opałek odczytuje też kopie z wersji 1.0 i 1.1.
+- **Przywracanie.** Poprawny plik zastępuje sezony, wpisy i zakupy w jednej operacji. Kopia obejmuje parametry kotła i historię zapisów. Kopie z wersji 1.2 zawierają bieżące parametry kotła. CSV jest kodowany w UTF-8 i zawiera daty ISO, identyfikatory, notatki i zapisane ceny. Opałek odczytuje też kopie z wersji 1.0 i 1.1.
 
 ## Obliczenia zgodne z Excelem
 
