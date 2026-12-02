@@ -3,12 +3,18 @@ package pl.opalek.android.data
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import pl.opalek.android.domain.BOILER_HISTORY_LIMIT
 import pl.opalek.android.domain.BoilerField
+import pl.opalek.android.domain.BoilerProfile
+import pl.opalek.android.domain.BoilerRevision
 import pl.opalek.android.domain.Entry
 import pl.opalek.android.domain.FuelPurchase
 import pl.opalek.android.domain.HistoricalData
 import pl.opalek.android.domain.Season
 import pl.opalek.android.domain.SeasonJournal
+import pl.opalek.android.domain.boilerChanges
+import pl.opalek.android.domain.normalizedBoilerFields
+import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -24,7 +30,9 @@ data class JournalSnapshot(
 class JournalRepository @Inject constructor(private val database: JournalDatabase) {
     private val dao = database.journalDao()
 
-    val boiler = dao.observeBoiler().map { it.toProfile() }
+    val boiler = database.invalidationTracker.createFlow(
+        "boiler_parameters", "boiler_revisions", "boiler_changes",
+    ).map { database.withTransaction { readBoiler() } }
 
     val snapshot = combine(dao.observeJournals(), dao.observePreferences()) { journals, preferences ->
         JournalSnapshot(journals.map(JournalRows::toJournal), preferences != null, preferences?.lastBags ?: 1)
@@ -81,7 +89,7 @@ class JournalRepository @Inject constructor(private val database: JournalDatabas
     }
 
     suspend fun saveBoiler(fields: Map<BoilerField, String>) = database.withTransaction {
-        replaceBoiler(fields)
+        saveBoilerChange(fields.normalizedBoilerFields())
     }
 
     suspend fun saveEntry(entry: Entry): Entry = database.withTransaction {
@@ -120,7 +128,8 @@ class JournalRepository @Inject constructor(private val database: JournalDatabas
     }
 
     suspend fun backup(): JournalBackup = database.withTransaction {
-        JournalBackup(dao.journals().map(JournalRows::toJournal), dao.boiler().toProfile())
+        val boiler = readBoiler()
+        JournalBackup(dao.journals().map(JournalRows::toJournal), boiler.fields, boiler.history)
     }
 
     suspend fun activeJournal(): SeasonJournal? = dao.activeJournal()?.toJournal()
@@ -132,15 +141,41 @@ class JournalRepository @Inject constructor(private val database: JournalDatabas
             journal.purchases.forEach { dao.addPurchase(it.toRow()) }
             journal.entries.forEach { dao.addEntry(it.toRow()) }
         }
-        backup.boiler?.let { replaceBoiler(it) }
+        backup.boiler?.normalizedBoilerFields()?.let { fields ->
+            val history = backup.boilerHistory
+            if (history == null) {
+                saveBoilerChange(fields)
+            } else {
+                replaceBoiler(fields)
+                dao.clearBoilerHistory()
+                history.sortedByDescending { it.id }.take(BOILER_HISTORY_LIMIT).forEach { insertBoilerRevision(it) }
+            }
+        }
         dao.savePreferences(JournalPreferences())
     }
 
+    private suspend fun readBoiler(): BoilerProfile =
+        BoilerProfile(
+            dao.boiler().toProfile(),
+            dao.boilerHistory(BOILER_HISTORY_LIMIT).map(BoilerRevisionRows::toRevision),
+        )
+
+    private suspend fun saveBoilerChange(fields: Map<BoilerField, String>) {
+        val changes = boilerChanges(dao.boiler().toProfile(), fields)
+        if (changes.isEmpty()) return
+
+        replaceBoiler(fields)
+        insertBoilerRevision(BoilerRevision(0, Instant.now(), changes))
+        dao.pruneBoilerHistory(BOILER_HISTORY_LIMIT)
+    }
+
+    private suspend fun insertBoilerRevision(revision: BoilerRevision) {
+        val id = dao.insertBoilerRevision(BoilerRevisionRow(revision.id, revision.savedAt.toEpochMilli()))
+        dao.insertBoilerChanges(revision.changes.map { BoilerChangeRow(id, it.field.name, it.before, it.after) })
+    }
+
     private suspend fun replaceBoiler(fields: Map<BoilerField, String>) {
-        val rows = fields.mapNotNull { (field, value) ->
-            value.trim().takeIf(String::isNotEmpty)?.let { BoilerParameterRow(field.name, it) }
-        }
         dao.clearBoiler()
-        dao.insertBoiler(rows)
+        dao.insertBoiler(fields.map { (field, value) -> BoilerParameterRow(field.name, value) })
     }
 }

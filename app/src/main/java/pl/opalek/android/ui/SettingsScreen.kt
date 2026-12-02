@@ -149,7 +149,7 @@ fun SettingsScreen(settings: Settings, viewModel: JournalViewModel, onBoiler: ()
             ) { Text("Zapisz próg") }
         }
         SettingsCard("Kopie zapasowe") {
-            Text("Plik CSV zawiera sezony, wpisy, zakupy i parametry kotła.")
+            Text("Plik CSV zawiera sezony, wpisy, zakupy oraz parametry kotła z historią.")
             Text("Na urządzeniu", style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { openLocalPicker(restore = false) }) { Text("Zapisz lokalnie") }
@@ -215,7 +215,7 @@ fun SettingsScreen(settings: Settings, viewModel: JournalViewModel, onBoiler: ()
             title = { Text("Przywrócić kopię CSV?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Kopia zastąpi sezony, wpisy i zakupy. Kopie z wersji 1.2 przywracają także parametry kotła.")
+                    Text("Kopia zastąpi sezony, wpisy i zakupy. Kopia przywróci także zawarte w niej parametry i historię kotła.")
                     if (source == RestoreSource.DRIVE) {
                         Text("Otwórz menu po lewej w wyborze plików, wybierz Dysk Google i wskaż plik CSV.")
                     }

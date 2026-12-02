@@ -16,7 +16,9 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+import pl.opalek.android.domain.BoilerChange
 import pl.opalek.android.domain.BoilerField
+import pl.opalek.android.domain.BoilerRevision
 import pl.opalek.android.domain.Entry
 import pl.opalek.android.domain.FuelPrice
 import pl.opalek.android.domain.FuelPurchase
@@ -75,6 +77,43 @@ data class BoilerParameterRow(@PrimaryKey val field: String, val value: String)
 fun List<BoilerParameterRow>.toProfile(): Map<BoilerField, String> {
     val values = associate { it.field to it.value }
     return BoilerField.entries.mapNotNull { field -> values[field.name]?.let { field to it } }.toMap()
+}
+
+@Entity(tableName = "boiler_revisions")
+data class BoilerRevisionRow(
+    @PrimaryKey(autoGenerate = true) val id: Long,
+    val savedAtMillis: Long,
+)
+
+@Entity(
+    tableName = "boiler_changes",
+    primaryKeys = ["revisionId", "field"],
+    foreignKeys = [
+        ForeignKey(
+            entity = BoilerRevisionRow::class,
+            parentColumns = ["id"],
+            childColumns = ["revisionId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class BoilerChangeRow(
+    val revisionId: Long,
+    val field: String,
+    val beforeValue: String?,
+    val afterValue: String?,
+)
+
+data class BoilerRevisionRows(
+    @Embedded val revision: BoilerRevisionRow,
+    @Relation(parentColumn = "id", entityColumn = "revisionId") val changes: List<BoilerChangeRow>,
+) {
+    fun toRevision() = BoilerRevision(
+        revision.id,
+        Instant.ofEpochMilli(revision.savedAtMillis),
+        changes.map { BoilerChange(BoilerField.valueOf(it.field), it.beforeValue, it.afterValue) }
+            .sortedBy { it.field },
+    )
 }
 
 @Entity(
@@ -173,15 +212,26 @@ interface JournalDao {
     suspend fun deletePurchase(id: Long): Int
 
     @Query("SELECT * FROM boiler_parameters")
-    fun observeBoiler(): Flow<List<BoilerParameterRow>>
-
-    @Query("SELECT * FROM boiler_parameters")
     suspend fun boiler(): List<BoilerParameterRow>
 
     @Insert suspend fun insertBoiler(fields: List<BoilerParameterRow>)
 
     @Query("DELETE FROM boiler_parameters")
     suspend fun clearBoiler()
+
+    @Transaction
+    @Query("SELECT * FROM boiler_revisions ORDER BY id DESC LIMIT :limit")
+    suspend fun boilerHistory(limit: Int): List<BoilerRevisionRows>
+
+    @Insert suspend fun insertBoilerRevision(revision: BoilerRevisionRow): Long
+
+    @Insert suspend fun insertBoilerChanges(changes: List<BoilerChangeRow>)
+
+    @Query("DELETE FROM boiler_revisions WHERE id NOT IN (SELECT id FROM boiler_revisions ORDER BY id DESC LIMIT :limit)")
+    suspend fun pruneBoilerHistory(limit: Int)
+
+    @Query("DELETE FROM boiler_revisions")
+    suspend fun clearBoilerHistory()
 
     @Insert suspend fun addEntry(entry: EntryRow): Long
     @Update suspend fun updateEntry(entry: EntryRow): Int
@@ -201,9 +251,14 @@ interface JournalDao {
 }
 
 @Database(
-    entities = [SeasonRow::class, EntryRow::class, JournalPreferences::class, FuelPurchaseRow::class, BoilerParameterRow::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    entities = [
+        SeasonRow::class, EntryRow::class, JournalPreferences::class, FuelPurchaseRow::class,
+        BoilerParameterRow::class, BoilerRevisionRow::class, BoilerChangeRow::class,
+    ],
+    version = 4,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
+    ],
 )
 abstract class JournalDatabase : RoomDatabase() {
     abstract fun journalDao(): JournalDao
