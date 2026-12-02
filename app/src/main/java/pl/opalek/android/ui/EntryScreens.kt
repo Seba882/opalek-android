@@ -1,0 +1,332 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
+package pl.opalek.android.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import pl.opalek.android.R
+import pl.opalek.android.domain.Entry
+import pl.opalek.android.domain.SeasonJournal
+import pl.opalek.android.domain.withIntervals
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+@Composable
+fun HistoryScreen(
+    journals: List<SeasonJournal>,
+    selectedId: Long?,
+    onSeason: (Long) -> Unit,
+    onEdit: (Entry) -> Unit,
+    onDelete: (Long) -> Unit,
+) {
+    val selected = journals.firstOrNull { it.season.id == selectedId }
+        ?: journals.firstOrNull { it.season.active }
+        ?: journals.firstOrNull()
+    val history = remember(selected) { selected?.entries?.withIntervals()?.asReversed().orEmpty() }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = ScreenPadding,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item { SectionTitle("Historia wpisów") }
+        if (selected != null) {
+            item { SeasonPicker(journals, selected, onSeason) }
+        }
+        if (history.isEmpty()) {
+            item { EmptyMessage("Brak wpisów", "Nowe wpisy dodane w tym sezonie pojawią się tutaj.") }
+        }
+        items(history, key = { it.entry.id }) { (entry, interval) ->
+            val dismiss = rememberSwipeToDismissBoxState()
+            val scope = rememberCoroutineScope()
+            SwipeToDismissBox(
+                state = dismiss,
+                enableDismissFromStartToEnd = false,
+                onDismiss = { direction ->
+                    if (direction == SwipeToDismissBoxValue.EndToStart) {
+                        scope.launch {
+                            dismiss.snapTo(SwipeToDismissBoxValue.Settled)
+                            onDelete(entry.id)
+                        }
+                    }
+                },
+                backgroundContent = {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Box(Modifier.padding(end = 20.dp), contentAlignment = Alignment.CenterEnd) {
+                            AppIcon(R.drawable.ic_trash, tint = MaterialTheme.colorScheme.onErrorContainer)
+                        }
+                    }
+                },
+            ) {
+                Surface(
+                    onClick = { onEdit(entry) },
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth().semantics {
+                        customActions = listOf(CustomAccessibilityAction("Usuń wpis") {
+                            onDelete(entry.id)
+                            true
+                        })
+                    },
+                ) { EntryDetails(entry, interval, showArrow = true) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeasonPicker(journals: List<SeasonJournal>, selected: SeasonJournal, onSelect: (Long) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        ) {
+            Text("Sezon ${selected.season.name}", modifier = Modifier.weight(1f))
+            AppIcon(R.drawable.ic_chevron)
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            journals.forEach { journal ->
+                DropdownMenuItem(
+                    text = { Text(journal.season.name + if (journal.season.active) " · aktywny" else "") },
+                    onClick = {
+                        onSelect(journal.season.id)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun EntryRowContent(entry: Entry, interval: Long?) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth(),
+    ) { EntryDetails(entry, interval, showArrow = false) }
+}
+
+@Composable
+private fun EntryDetails(entry: Entry, interval: Long?, showArrow: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(entry.date.polishDate(), style = MaterialTheme.typography.titleMedium)
+            if (interval != null) {
+                Text(
+                    "+${dayLabel(interval)} od poprzedniego wpisu",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (entry.note != null) {
+                Text(entry.note, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Text(
+            bagsLabel(entry.bags.toLong()),
+            style = MaterialTheme.typography.labelLarge,
+        )
+        if (showArrow) AppIcon(R.drawable.ic_forward)
+    }
+}
+
+@Composable
+fun EntryEditor(
+    journal: SeasonJournal,
+    entry: Entry?,
+    initialBags: Int,
+    onDismiss: () -> Unit,
+    onSave: (Entry, (Boolean) -> Unit) -> Unit,
+) {
+    val today = currentDate()
+    var bags by rememberSaveable(journal.season.id, entry?.id) { mutableIntStateOf(entry?.bags ?: initialBags) }
+    var epochDay by rememberSaveable(journal.season.id, entry?.id) {
+        mutableStateOf((entry?.date ?: today).toEpochDay())
+    }
+    var note by rememberSaveable(journal.season.id, entry?.id) { mutableStateOf(entry?.note.orEmpty()) }
+    var pickingDate by rememberSaveable { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val date = LocalDate.ofEpochDay(epochDay)
+    val yesterday = today.minusDays(1)
+    val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+
+    ModalBottomSheet(onDismissRequest = { if (!saving) onDismiss() }, sheetState = sheet) {
+        Column(
+            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SectionTitle(if (entry != null) "Edytuj wpis" else "Wsypałem worki")
+            Text("Liczba worków", style = MaterialTheme.typography.titleMedium)
+            repeat(2) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(4) { index ->
+                        val count = row * 4 + index + 1
+                        FilterChip(
+                            selected = bags == count, onClick = { bags = count },
+                            label = {
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    Text(count.toString())
+                                }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                .semantics { contentDescription = bagsLabel(count.toLong()) },
+                        )
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { bags-- }, enabled = bags > 1) {
+                    AppIcon(R.drawable.ic_minus, "Odejmij jeden worek")
+                }
+                Text(
+                    bagsLabel(bags.toLong()), style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                IconButton(onClick = { bags++ }, enabled = bags < Int.MAX_VALUE) {
+                    AppIcon(R.drawable.ic_plus, "Dodaj jeden worek")
+                }
+            }
+            Text("Data · ${date.polishDate()}", style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(date == today, { epochDay = today.toEpochDay() }, { Text("Dziś") },
+                    modifier = Modifier.heightIn(min = 48.dp))
+                FilterChip(date == yesterday, { epochDay = yesterday.toEpochDay() }, { Text("Wczoraj") },
+                    modifier = Modifier.heightIn(min = 48.dp))
+                FilterChip(date != today && date != yesterday, { pickingDate = true }, { Text("Inna data…") },
+                    modifier = Modifier.heightIn(min = 48.dp))
+            }
+            if (date.isAfter(today)) Warning("Wybrana data jest w przyszłości.")
+            if (journal.entries.any { it.date == date && it.id != entry?.id }) {
+                Warning("W tym dniu jest już wpis dla tego sezonu.")
+            }
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Notatka (opcjonalnie)") },
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = {
+                    saving = true
+                    val updated = Entry(entry?.id ?: 0, journal.season.id, date, bags, note.trim().ifEmpty { null })
+                    onSave(updated) { success ->
+                        saving = false
+                        if (success) onDismiss()
+                    }
+                },
+                enabled = !saving && bags > 0,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            ) { Text(if (saving) "Zapisywanie…" else "Zapisz") }
+        }
+    }
+
+    if (pickingDate) {
+        val picker = rememberDatePickerState(
+            initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+            yearRange = minOf(1900, date.year)..maxOf(2100, date.year),
+        )
+        DatePickerDialog(
+            onDismissRequest = { pickingDate = false },
+            confirmButton = {
+                TextButton(
+                    enabled = picker.selectedDateMillis != null,
+                    onClick = {
+                        picker.selectedDateMillis?.let { millis ->
+                            epochDay = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()
+                        }
+                        pickingDate = false
+                    },
+                ) { Text("Wybierz") }
+            },
+            dismissButton = { TextButton(onClick = { pickingDate = false }) { Text("Anuluj") } },
+        ) {
+            DatePicker(
+                state = picker,
+                title = { Text("Data wpisu", modifier = Modifier.padding(start = 24.dp, top = 16.dp)) },
+                headline = {
+                    val value = picker.selectedDateMillis?.let {
+                        Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                    }
+                    Text(value.polishDate(), modifier = Modifier.padding(start = 24.dp),
+                        style = MaterialTheme.typography.headlineMedium)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Warning(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AppIcon(R.drawable.ic_warning, tint = MaterialTheme.colorScheme.error)
+        Spacer(Modifier.width(8.dp))
+        Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+    }
+}

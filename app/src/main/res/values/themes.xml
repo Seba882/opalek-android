@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.Opalek" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/splash_background</item>
+    </style>
+    <style name="Theme.Opalek.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_bag</item>
+        <item name="postSplashScreenTheme">@style/Theme.Opalek</item>
+    </style>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Opałek</string>
+    <string name="widget_title">Stan zapasu opału</string>
+    <string name="widget_description">Wyświetla pozostały zapas w aktywnym sezonie i pozwala szybko dodać wpis.</string>
+    <color name="brand_background">#FCE4D6</color>
+    <color name="splash_background">#FCE4D6</color>
+</resources>
