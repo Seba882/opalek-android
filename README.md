@@ -68,4 +68,3 @@ Projekt używa Kotlin, Compose, Material 3, Hilt, Room, Coroutines/Flow, Vico, G
 
 Lokalny APK znajdziesz w `app/build/outputs/apk/debug/app-debug.apk`. Push na `main` buduje podpisaną wersję debug. Push tagu `v*` buduje podpisaną wersję release, zachowuje ją jako artefakt i dołącza do wydania. CI używa osobnych kluczy debug i release zapisanych w sekretach `OPALEK_DEBUG_KEYSTORE`, `OPALEK_DEBUG_PASSWORD`, `OPALEK_RELEASE_KEYSTORE`, `OPALEK_RELEASE_PASSWORD`. Każdy plik to zakodowany w Base64 magazyn PKCS#12 z aliasem `opalek` oraz wspólnym hasłem magazynu i klucza. Zachowaj kopię klucza release, aby przyszłe wersje można było instalować jako aktualizacje.
 
-Rozważane nazwy aplikacji to **Workownik** i **Ciepły Licznik**.
