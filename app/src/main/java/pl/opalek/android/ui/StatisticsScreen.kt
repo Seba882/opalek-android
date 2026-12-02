@@ -244,8 +244,8 @@ private fun ComparisonChart(comparisons: List<Pair<SeasonJournal, SeasonStats>>)
         val usedColor = MaterialTheme.colorScheme.primary
         val timeColor = MaterialTheme.colorScheme.tertiary
         val columns = rememberColumnCartesianLayer(
-            ColumnCartesianLayer.ColumnProvider.series(rememberLineComponent(Fill(usedColor), 28.dp, shape = CircleShape)),
-            columnCollectionSpacing = 40.dp,
+            ColumnCartesianLayer.ColumnProvider.series(rememberLineComponent(Fill(usedColor), 24.dp, shape = CircleShape)),
+            columnCollectionSpacing = 24.dp,
             verticalAxisPosition = Axis.Position.Vertical.Start,
         )
         val layers = if (hasAverages) {
