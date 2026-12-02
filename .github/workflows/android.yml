@@ -1,0 +1,93 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Testy i podpisany APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Zainstaluj Android SDK
+        run: sdkmanager 'platforms;android-37.2' 'build-tools;36.0.0'
+      - name: Uruchom testy
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: Zbuduj i sprawdź podpis APK
+        env:
+          DEBUG_KEYSTORE: ${{ secrets.OPALEK_DEBUG_KEYSTORE }}
+          DEBUG_PASSWORD: ${{ secrets.OPALEK_DEBUG_PASSWORD }}
+          RELEASE_KEYSTORE: ${{ secrets.OPALEK_RELEASE_KEYSTORE }}
+          RELEASE_PASSWORD: ${{ secrets.OPALEK_RELEASE_PASSWORD }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            variant=release
+            keystore="$RELEASE_KEYSTORE"
+            password="$RELEASE_PASSWORD"
+            version="${GITHUB_REF_NAME#v}"
+            task=assembleRelease
+            filename=opalek.apk
+          else
+            variant=debug
+            keystore="$DEBUG_KEYSTORE"
+            password="$DEBUG_PASSWORD"
+            version="1.0.0-debug.$GITHUB_RUN_NUMBER"
+            task=assembleDebug
+            filename=opalek-debug.apk
+          fi
+          if [[ -z "$keystore" || -z "$password" ]]; then
+            echo "::error::Brakuje sekretów podpisywania wariantu $variant."
+            exit 1
+          fi
+          umask 077
+          export OPALEK_KEYSTORE="$RUNNER_TEMP/opalek-$variant.p12"
+          trap 'rm -f "$OPALEK_KEYSTORE"' EXIT
+          printf '%s' "$keystore" | base64 --decode > "$OPALEK_KEYSTORE"
+          export OPALEK_STORE_PASSWORD="$password" OPALEK_KEY_PASSWORD="$password" OPALEK_KEY_ALIAS=opalek
+          export OPALEK_VERSION_NAME="$version" OPALEK_VERSION_CODE="$GITHUB_RUN_NUMBER"
+          ./gradlew --no-daemon ":app:$task"
+          mkdir -p dist
+          cp "app/build/outputs/apk/$variant/app-$variant.apk" "dist/$filename"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "dist/$filename"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ github.ref_type == 'tag' && 'opalek-release' || 'opalek-debug' }}
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Opublikuj wydanie
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: opalek-release
+      - name: Dołącz APK do GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" opalek.apk --clobber --repo "$GH_REPO"
+          else
+            gh release create "$TAG" opalek.apk --verify-tag --title "Opałek $TAG" --generate-notes --repo "$GH_REPO"
+          fi
