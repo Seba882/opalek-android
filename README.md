@@ -1,6 +1,20 @@
 # Opałek
 
-Opałek to dziennik zużycia worków opału w sezonach grzewczych. Działa na Androidzie 8.0 i nowszym. Dane zostają na telefonie, a kopię można ręcznie zapisać w pliku CSV.
+Opałek to polski dziennik opału na Androida 8.0 lub nowszego. Zapisuj zużycie worków, sprawdzaj stan i prognozę zapasu oraz porównuj sezony grzewcze. Dziennik działa offline. Zapas możesz sprawdzić również w widżecie, a kopię CSV zapisać lokalnie lub na Dysku Google.
+
+[Pobierz podpisany APK](https://github.com/Seba882/opalek-android/releases/latest/download/opalek.apk) · [Instrukcja instalacji](#instalacja-i-aktualizacje-na-telefonie)
+
+## Zrzuty ekranu
+
+Zrzuty pokazują Opałek z wczytaną historią sezonów, dostępną przy pierwszym uruchomieniu.
+
+| Dziś | Dodawanie wpisu |
+| :---: | :---: |
+| <a href="docs/screenshots/dzis.png"><img src="docs/screenshots/dzis.png" alt="Ekran Dziś ze stanem 65 worków, prognozą zapasu i ostatnimi wpisami" width="245"></a> | <a href="docs/screenshots/dodawanie.png"><img src="docs/screenshots/dodawanie.png" alt="Formularz Wsypałem worki z wyborem liczby worków, datą i polem notatki" width="245"></a> |
+
+| Historia | Statystyki |
+| :---: | :---: |
+| <a href="docs/screenshots/historia.png"><img src="docs/screenshots/historia.png" alt="Historia sezonu z liczbą worków i odstępem dni między wpisami" width="245"></a> | <a href="docs/screenshots/statystyki.png"><img src="docs/screenshots/statystyki.png" alt="Worki i odstępy między wpisami oraz porównanie sezonów na dwóch osiach" width="245"></a> |
 
 ## Instalacja i aktualizacje na telefonie
 
@@ -8,7 +22,7 @@ Opałek to dziennik zużycia worków opału w sezonach grzewczych. Działa na An
 2. W sekcji **Assets** dotknij **opalek.apk**. Po pobraniu otwórz plik z powiadomienia lub z folderu **Pobrane**.
 3. Jeśli Android poprosi o pozwolenie na instalowanie aplikacji z tego źródła, wejdź w **Ustawienia** i włącz **Zezwalaj z tego źródła** dla przeglądarki lub menedżera plików. Wróć do instalatora i dotknij **Zainstaluj**.
 4. Otwórz Opałek. Wybierz **Importuj historię**, aby wczytać 70 wpisów z pięciu przygotowanych sezonów, albo **Nie importuj**, aby zacząć od pustego dziennika.
-5. Kolejne wydania instaluj tak samo, bez odinstalowywania Opałka. Zainstaluj pobrany APK, aby zachować wpisy. Ekran **Ustawienia → Aktualizacje** prowadzi do najnowszego wydania.
+5. Przejdź do **Ustawienia → Aktualizacje**, aby pobrać najnowsze wydanie. Zainstaluj nowy APK jako aktualizację, aby zachować zapisane wpisy.
 
 ### APK z GitHub Actions
 
