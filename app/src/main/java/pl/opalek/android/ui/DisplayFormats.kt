@@ -23,6 +23,11 @@ fun polishDecimal(value: Double?, digits: Int): String =
         }.format(BigDecimal.valueOf(it))
     } ?: "—"
 
+internal fun tonnesLabel(value: BigDecimal): String {
+    val amount = NumberFormat.getNumberInstance(polish).apply { maximumFractionDigits = 6 }.format(value)
+    return "$amount t"
+}
+
 fun polishMoney(value: BigDecimal?): String =
     value?.let { NumberFormat.getCurrencyInstance(polish).format(it) } ?: "—"
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
@@ -56,6 +57,8 @@ import com.patrykandpatrick.vico.compose.common.component.rememberShapeComponent
 import com.patrykandpatrick.vico.compose.common.component.rememberTextComponent
 import pl.opalek.android.domain.SeasonJournal
 import pl.opalek.android.domain.SeasonStats
+import pl.opalek.android.domain.newestFirst
+import pl.opalek.android.domain.totals
 import pl.opalek.android.domain.statistics
 import pl.opalek.android.domain.withIntervals
 import kotlin.math.roundToInt
@@ -66,6 +69,7 @@ fun StatisticsScreen(active: SeasonJournal?, journals: List<SeasonJournal>) {
         journals.asReversed().map { it to it.statistics() }
     }
     val stats = remember(active) { active?.statistics() }
+    val purchases = remember(active) { active?.purchases?.newestFirst().orEmpty() }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = ScreenPadding,
@@ -86,6 +90,16 @@ fun StatisticsScreen(active: SeasonJournal?, journals: List<SeasonJournal>) {
                     }
                     Summary(active, stats)
                 }
+            }
+            if (purchases.isNotEmpty()) {
+                item(key = "purchases") {
+                    val totals = remember(purchases) { purchases.totals() }
+                    StatisticsCard("Wydatki na zakup opału") {
+                        Text(polishMoney(totals.paid), style = MaterialTheme.typography.headlineMedium)
+                        Text("${tonnesLabel(totals.tonnes)} · ${bagsLabel(totals.bags)}")
+                    }
+                }
+                items(purchases, key = { "purchase-${it.id}" }) { PurchaseCard(it) }
             }
             if (active.entries.isNotEmpty()) {
                 item(key = "consumption") {

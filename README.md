@@ -1,6 +1,6 @@
 # Opałek
 
-Opałek to polski dziennik opału na Androida 8.0 lub nowszego. Zapisuj zużycie worków, sprawdzaj stan i prognozę zapasu oraz porównuj sezony grzewcze. Dziennik działa offline. Zapas możesz sprawdzić również w widżecie, a kopię CSV zapisać lokalnie lub na Dysku Google.
+Opałek to polski dziennik opału na Androida 8.0 lub nowszego. Zapisuj zużycie worków, sprawdzaj stan i prognozę zapasu oraz porównuj sezony grzewcze. Dziennik działa offline i pozwala zapisywać dostawy oraz parametry kotła. Zapas możesz sprawdzić również w widżecie, a kopię CSV zapisać lokalnie lub na Dysku Google.
 
 [Pobierz podpisany APK](https://github.com/Seba882/opalek-android/releases/latest/download/opalek.apk) · [Instrukcja instalacji](#instalacja-i-aktualizacje-na-telefonie)
 
@@ -44,11 +44,21 @@ Wybierz **Sezony → Edytuj** i podaj cenę za worek albo cenę za tonę oraz ma
 
 W **Statystykach** suma obejmuje wpisy z zapisaną ceną, a obok pojawia się liczba wpisów bez ceny. Wpis rozliczany za tonę jest zaokrąglany do grosza po przeliczeniu masy wszystkich worków. Zapas i dokupione worki wprowadzone poza wpisami nie są częścią tej sumy.
 
+## Zakupy opału
+
+Wybierz **Historia → Zakupy → Dodaj zakup**. Podaj datę, ilość opału w tonach, liczbę worków i cenę całej dostawy. Możesz też dopisać nazwę opału. Nowa dostawa zwiększa zapas sezonu. Dla dostawy wpisanej wcześniej do zapasu początkowego zaznacz **Ujęty w zapasie początkowym**, aby policzyć te worki raz.
+
+W formularzu **Wsypałem worki** możesz wybrać partię. Opałek przeliczy jej cenę według liczby worków i zapisze stawkę przy wpisie. **Statystyki** pokazują wydatki za dostawy, ich daty i osobno koszty obliczone z wpisów zużycia. Pole **Dokupione worki (poza wpisami)** obsługuje wcześniejsze dane wg reguły Excela opisanej niżej.
+
+## Parametry kotła
+
+Wejdź w **Ustawienia → Parametry kotła**, aby zapisać model kotła i sterownika, harmonogram, parametry grzania i podtrzymania, temperatury, histerezę oraz zabezpieczenia. Pola przyjmują też zakresy. Po uzupełnieniu wybierz **Zapisz parametry**.
+
 ## Kopie zapasowe
 
 - **Na urządzeniu.** Wybierz **Ustawienia → Kopie zapasowe → Zapisz lokalnie**, a następnie wskaż folder na telefonie. **Przywróć lokalnie** pozwala wskazać zapisany CSV.
-- **Na Dysku Google.** Wybierz **Zapisz na Dysku** albo **Przywróć z Dysku**. Otwórz menu miejsc w systemowym wyborze plików, dotknij **Dysk Google**, wybierz konto oraz folder lub plik. Ta opcja wymaga aplikacji Dysk zalogowanej na telefonie i dostępnej w systemowym wyborze plików.
-- **Przywracanie.** Poprawny plik zastępuje wszystkie sezony i wpisy w jednej operacji. CSV jest kodowany w UTF-8 i zawiera daty ISO, identyfikatory, notatki i zapisane ceny. Opałek odczytuje też starsze pliki CSV bez cen.
+- **Na Dysku Google.** Wybierz **Zapisz na Dysku**, aby przekazać plik CSV bezpośrednio do aplikacji Dysk Google. W Dysku wybierz konto i folder, a potem zatwierdź przesłanie. Przy **Przywróć z Dysku** otwórz menu miejsc i wybierz plik z Dysku Google. Do obu operacji potrzebujesz aplikacji Dysk z zalogowanym kontem.
+- **Przywracanie.** Poprawny plik zastępuje sezony, wpisy i zakupy w jednej operacji. Kopia z wersji 1.2 obejmuje również parametry kotła. CSV jest kodowany w UTF-8 i zawiera daty ISO, identyfikatory, notatki i zapisane ceny. Opałek odczytuje też kopie z wersji 1.0 i 1.1.
 
 ## Obliczenia zgodne z Excelem
 

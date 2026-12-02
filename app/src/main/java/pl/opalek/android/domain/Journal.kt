@@ -23,11 +23,16 @@ data class Entry(
     val bags: Int,
     val note: String? = null,
     val price: FuelPrice? = null,
+    val purchaseId: Long? = null,
 ) {
     val cost: BigDecimal? get() = price?.costFor(bags)
 }
 
-data class SeasonJournal(val season: Season, val entries: List<Entry>)
+data class SeasonJournal(
+    val season: Season,
+    val entries: List<Entry>,
+    val purchases: List<FuelPurchase> = emptyList(),
+)
 
 data class SeasonStats(
     val used: Long,
@@ -61,7 +66,8 @@ fun List<Entry>.withIntervals(): List<EntryInterval> {
 fun SeasonJournal.statistics(): SeasonStats {
     val consumption = entries.filter { it.bags > 0 }
     val used = consumption.sumOf { it.bags.toLong() } + season.purchases
-    val available = season.initialStock.toLong() + season.purchases
+    val delivered = purchases.filterNot { it.inOpeningStock }.sumOf { it.bags.toLong() }
+    val available = season.initialStock.toLong() + season.purchases + delivered
     val remaining = available - used
     val first = consumption.minOfOrNull { it.date }
     val last = consumption.maxOfOrNull { it.date }

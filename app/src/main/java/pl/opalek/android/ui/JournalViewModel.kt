@@ -1,10 +1,12 @@
 package pl.opalek.android.ui
 
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -25,9 +27,14 @@ import pl.opalek.android.data.JournalCsv
 import pl.opalek.android.data.JournalRepository
 import pl.opalek.android.data.Settings
 import pl.opalek.android.data.SettingsRepository
+import pl.opalek.android.domain.BoilerField
 import pl.opalek.android.domain.Entry
+import pl.opalek.android.domain.FuelPurchase
 import pl.opalek.android.domain.Season
+import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.time.LocalDate
 import javax.inject.Inject
 
 data class Notice(val message: String, val undo: (suspend () -> Unit)? = null)
@@ -38,6 +45,7 @@ class JournalViewModel @Inject constructor(
     private val preferences: SettingsRepository,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
+    val boiler = repository.boiler.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val journal = repository.snapshot.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val settings = preferences.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Settings())
     private val noticeChannel = Channel<Notice>(Channel.UNLIMITED)
@@ -73,6 +81,21 @@ class JournalViewModel @Inject constructor(
         noticeChannel.send(Notice(if (season.id == 0L) "Utworzono sezon." else "Zapisano sezon."))
     }
 
+    fun savePurchase(purchase: FuelPurchase, onComplete: (Boolean) -> Unit) = action(onComplete) {
+        repository.savePurchase(purchase)
+        noticeChannel.send(Notice(if (purchase.id == 0L) "Zapisano zakup opału." else "Zapisano zmiany w zakupie."))
+    }
+
+    fun deletePurchase(id: Long) = action {
+        repository.deletePurchase(id)
+        noticeChannel.send(Notice("Usunięto zakup opału."))
+    }
+
+    fun saveBoiler(fields: Map<BoilerField, String>, onComplete: (Boolean) -> Unit) = action(onComplete) {
+        repository.saveBoiler(fields)
+        noticeChannel.send(Notice("Zapisano parametry kotła."))
+    }
+
     fun activateSeason(id: Long) = action {
         repository.activate(id)
         clearReminder()
@@ -95,12 +118,35 @@ class JournalViewModel @Inject constructor(
     }
 
     fun export(uri: Uri, resolver: ContentResolver) = action {
-        val current = repository.journals()
+        val current = repository.backup()
         withContext(Dispatchers.IO) {
             val output = resolver.openOutputStream(uri, "wt") ?: throw IOException("Brak dostępu do pliku")
             output.bufferedWriter(Charsets.UTF_8).use { JournalCsv.write(current, it) }
         }
         noticeChannel.send(Notice("Wyeksportowano kopię CSV."))
+    }
+
+    fun exportToDrive(openDrive: (Uri) -> Unit) = action {
+        val current = repository.backup()
+        val file = withContext(Dispatchers.IO) {
+            val root = File(context.cacheDir, "drive-backups")
+            root.mkdirs()
+            val directory = Files.createTempDirectory(root.toPath(), "share-").toFile()
+            val backup = File(directory, "opalek-${LocalDate.now()}.csv")
+            try {
+                backup.bufferedWriter(Charsets.UTF_8).use { JournalCsv.write(current, it) }
+                backup
+            } catch (error: Exception) {
+                directory.deleteRecursively()
+                throw error
+            }
+        }
+        try {
+            openDrive(FileProvider.getUriForFile(context, "${context.packageName}.drive-backup", file))
+        } catch (_: ActivityNotFoundException) {
+            withContext(Dispatchers.IO) { file.parentFile?.deleteRecursively() }
+            noticeChannel.send(Notice("Zainstaluj aplikację Dysk Google i zaloguj się, aby zapisać kopię."))
+        }
     }
 
     fun import(uri: Uri, resolver: ContentResolver) = action {
@@ -110,7 +156,7 @@ class JournalViewModel @Inject constructor(
         }
         repository.replaceAll(imported)
         clearReminder()
-        noticeChannel.send(Notice("Przywrócono sezony i wpisy z CSV."))
+        noticeChannel.send(Notice("Przywrócono dane z kopii CSV."))
     }
 
     fun undo(notice: Notice) = action {

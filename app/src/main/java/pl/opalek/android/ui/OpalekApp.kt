@@ -63,20 +63,31 @@ private enum class Page(val label: String, val icon: Int) {
     SEASONS("Sezony", R.drawable.ic_seasons),
 }
 
+private enum class SettingsPage(val title: String) {
+    SETTINGS("Ustawienia"),
+    BOILER("Parametry kotła"),
+}
+
 @Composable
 fun OpalekApp(viewModel: JournalViewModel) {
     val snapshot by viewModel.journal.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val quickEntry by viewModel.quickEntryRequested.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(Page.TODAY) }
-    var openSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     var historySeasonId by rememberSaveable { mutableStateOf<Long?>(null) }
     var editSeasonId by rememberSaveable { mutableStateOf<Long?>(null) }
     var editorSeasonId by rememberSaveable { mutableStateOf<Long?>(null) }
     var editEntryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var purchaseSeasonId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editPurchaseId by rememberSaveable { mutableStateOf<Long?>(null) }
     val snackbars = remember { SnackbarHostState() }
     val loaded = snapshot
     val active = loaded?.active
+    val openSettings = settingsPage != null
+    val onSettingsBack = {
+        settingsPage = if (settingsPage == SettingsPage.BOILER) SettingsPage.SETTINGS else null
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.notices.collect { notice ->
@@ -92,7 +103,9 @@ fun OpalekApp(viewModel: JournalViewModel) {
 
     LaunchedEffect(quickEntry, loaded?.initialized, active?.season?.id) {
         if (quickEntry && loaded?.initialized == true) {
-            openSettings = false
+            settingsPage = null
+            purchaseSeasonId = null
+            editPurchaseId = null
             if (active == null) {
                 page = Page.SEASONS
                 editSeasonId = 0
@@ -105,7 +118,7 @@ fun OpalekApp(viewModel: JournalViewModel) {
         }
     }
 
-    BackHandler(openSettings) { openSettings = false }
+    BackHandler(openSettings, onBack = onSettingsBack)
     BackHandler(!openSettings && page != Page.TODAY) { page = Page.TODAY }
 
     Scaffold(
@@ -113,7 +126,7 @@ fun OpalekApp(viewModel: JournalViewModel) {
             TopAppBar(
                 title = {
                     if (openSettings) {
-                        Text("Ustawienia")
+                        Text(settingsPage?.title.orEmpty())
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Logo(38)
@@ -123,13 +136,13 @@ fun OpalekApp(viewModel: JournalViewModel) {
                     }
                 },
                 navigationIcon = {
-                    if (openSettings) IconButton(onClick = { openSettings = false }) {
+                    if (openSettings) IconButton(onClick = onSettingsBack) {
                         AppIcon(R.drawable.ic_back, "Wróć")
                     }
                 },
                 actions = {
                     if (!openSettings && loaded?.initialized == true) {
-                        IconButton(onClick = { openSettings = true }) {
+                        IconButton(onClick = { settingsPage = SettingsPage.SETTINGS }) {
                             AppIcon(R.drawable.ic_settings, "Ustawienia")
                         }
                     }
@@ -165,7 +178,11 @@ fun OpalekApp(viewModel: JournalViewModel) {
                         CircularProgressIndicator(Modifier.size(36.dp))
                     }
                     !loaded.initialized -> Welcome { viewModel.initialize(it) }
-                    openSettings -> SettingsScreen(settings, viewModel)
+                    settingsPage == SettingsPage.BOILER -> {
+                        val boiler by viewModel.boiler.collectAsStateWithLifecycle()
+                        BoilerScreen(boiler, viewModel::saveBoiler)
+                    }
+                    openSettings -> SettingsScreen(settings, viewModel, onBoiler = { settingsPage = SettingsPage.BOILER })
                     page == Page.TODAY -> TodayScreen(
                         active, settings.lowStockPercent,
                         onAdd = { editorSeasonId = active?.season?.id },
@@ -177,6 +194,15 @@ fun OpalekApp(viewModel: JournalViewModel) {
                         onSeason = { historySeasonId = it },
                         onEdit = { entry -> editorSeasonId = entry.seasonId; editEntryId = entry.id },
                         onDelete = viewModel::deleteEntry,
+                        onAddPurchase = { seasonId ->
+                            purchaseSeasonId = seasonId
+                            editPurchaseId = null
+                        },
+                        onEditPurchase = { purchase ->
+                            purchaseSeasonId = purchase.seasonId
+                            editPurchaseId = purchase.id
+                        },
+                        onDeletePurchase = viewModel::deletePurchase,
                     )
                     page == Page.STATISTICS -> StatisticsScreen(active, loaded.journals)
                     page == Page.SEASONS -> SeasonsScreen(
@@ -200,6 +226,20 @@ fun OpalekApp(viewModel: JournalViewModel) {
             initialBags = loaded.lastBags,
             onDismiss = { editorSeasonId = null; editEntryId = null },
             onSave = viewModel::saveEntry,
+        )
+    }
+
+    val purchaseJournal = loaded?.journals?.firstOrNull { it.season.id == purchaseSeasonId }
+    val purchase = purchaseJournal?.purchases?.firstOrNull { it.id == editPurchaseId }
+    if (purchaseJournal != null && (editPurchaseId == null || purchase != null)) {
+        PurchaseEditor(
+            seasonId = purchaseJournal.season.id,
+            purchase = purchase,
+            onDismiss = {
+                purchaseSeasonId = null
+                editPurchaseId = null
+            },
+            onSave = viewModel::savePurchase,
         )
     }
 

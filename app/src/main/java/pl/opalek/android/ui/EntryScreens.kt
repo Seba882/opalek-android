@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -56,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import pl.opalek.android.R
 import pl.opalek.android.domain.Entry
+import pl.opalek.android.domain.FuelPurchase
+import pl.opalek.android.domain.newestFirst
 import pl.opalek.android.domain.SeasonJournal
 import pl.opalek.android.domain.withIntervals
 import java.time.Instant
@@ -69,20 +72,58 @@ fun HistoryScreen(
     onSeason: (Long) -> Unit,
     onEdit: (Entry) -> Unit,
     onDelete: (Long) -> Unit,
+    onAddPurchase: (Long) -> Unit,
+    onEditPurchase: (FuelPurchase) -> Unit,
+    onDeletePurchase: (Long) -> Unit,
 ) {
+    var showPurchases by rememberSaveable { mutableStateOf(false) }
+    var deletePurchaseId by rememberSaveable { mutableStateOf<Long?>(null) }
     val selected = journals.firstOrNull { it.season.id == selectedId }
         ?: journals.firstOrNull { it.season.active }
         ?: journals.firstOrNull()
     val history = remember(selected) { selected?.entries?.withIntervals()?.asReversed().orEmpty() }
+    val purchases = remember(selected) { selected?.purchases?.newestFirst().orEmpty() }
+    val purchaseById = remember(purchases) { purchases.associateBy { it.id } }
 
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = ScreenPadding,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { SectionTitle("Historia wpisów") }
+        item { SectionTitle("Historia sezonu") }
         if (selected != null) {
             item { SeasonPicker(journals, selected, onSeason) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!showPurchases, { showPurchases = false }, { Text("Zużycie") })
+                    FilterChip(showPurchases, { showPurchases = true }, { Text("Zakupy") })
+                }
+            }
+        }
+        if (showPurchases && selected != null) {
+            item {
+                Button(
+                    onClick = { onAddPurchase(selected.season.id) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                ) {
+                    AppIcon(R.drawable.ic_plus)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Dodaj zakup")
+                }
+            }
+            if (purchases.isEmpty()) {
+                item {
+                    EmptyMessage("Brak zakupów", "Dodaj dostawę, żeby zapisać wydatek i uzupełnić zapas sezonu.")
+                }
+            }
+            items(purchases, key = { "purchase-${it.id}" }) { purchase ->
+                PurchaseCard(
+                    purchase = purchase,
+                    onEdit = { onEditPurchase(purchase) },
+                    onDelete = { deletePurchaseId = purchase.id },
+                )
+            }
+            return@LazyColumn
         }
         if (history.isEmpty()) {
             item { EmptyMessage("Brak wpisów", "Nowe wpisy dodane w tym sezonie pojawią się tutaj.") }
@@ -123,9 +164,29 @@ fun HistoryScreen(
                             true
                         })
                     },
-                ) { EntryDetails(entry, interval, showArrow = true) }
+                ) {
+                    EntryDetails(
+                        entry, interval, showArrow = true, purchase = purchaseById[entry.purchaseId],
+                    )
+                }
             }
         }
+    }
+
+    val deleting = purchaseById[deletePurchaseId]
+    if (deleting != null) {
+        AlertDialog(
+            onDismissRequest = { deletePurchaseId = null },
+            title = { Text("Usunąć zakup z ${deleting.date.polishDate()}?") },
+            text = { Text("Dostawa zniknie z wydatków sezonu. Powiązane wpisy zużycia zachowają zapisany koszt.") },
+            dismissButton = { TextButton(onClick = { deletePurchaseId = null }) { Text("Anuluj") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeletePurchase(deleting.id)
+                    deletePurchaseId = null
+                }) { Text("Usuń") }
+            },
+        )
     }
 }
 
@@ -164,7 +225,12 @@ internal fun EntryRowContent(entry: Entry, interval: Long?) {
 }
 
 @Composable
-private fun EntryDetails(entry: Entry, interval: Long?, showArrow: Boolean) {
+private fun EntryDetails(
+    entry: Entry,
+    interval: Long?,
+    showArrow: Boolean,
+    purchase: FuelPurchase? = null,
+) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -186,6 +252,10 @@ private fun EntryDetails(entry: Entry, interval: Long?, showArrow: Boolean) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+            }
+            if (purchase != null) {
+                Text("Partia z ${purchase.date.polishDate()}" + (purchase.name?.let { " · $it" } ?: ""),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (entry.note != null) {
                 Text(entry.note, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -214,10 +284,15 @@ fun EntryEditor(
     }
     var note by rememberSaveable(journal.season.id, entry?.id) { mutableStateOf(entry?.note.orEmpty()) }
     var editingPrice by rememberSaveable(entry?.id) { mutableStateOf(false) }
-    var priceInput by rememberFuelPriceInput(entry?.id, entry?.price)
+    var chosenPurchaseId by rememberSaveable(journal.season.id, entry?.id) { mutableStateOf(entry?.purchaseId) }
+    var priceInput by rememberFuelPriceInput(entry?.id, entry?.price?.takeIf { it.lotBags == null })
+    val purchases = remember(journal.purchases) { journal.purchases.newestFirst() }
+    val purchase = purchases.firstOrNull { it.id == chosenPurchaseId }
     val price = when {
-        entry == null -> journal.season.price
+        purchase != null && entry?.purchaseId == purchase.id -> entry.price
+        purchase != null -> purchase.price
         editingPrice -> priceInput.price
+        entry == null || entry.purchaseId != null -> journal.season.price
         else -> entry.price
     }
     var pickingDate by rememberSaveable { mutableStateOf(false) }
@@ -267,6 +342,12 @@ fun EntryEditor(
                     AppIcon(R.drawable.ic_plus, "Dodaj jeden worek")
                 }
             }
+            if (purchases.isNotEmpty()) {
+                PurchasePicker(purchases, purchase) { id ->
+                    chosenPurchaseId = id
+                    editingPrice = false
+                }
+            }
             if (price != null) {
                 Text("Koszt wpisu: ${polishMoney(price.costFor(bags))}", style = MaterialTheme.typography.titleMedium)
             }
@@ -290,7 +371,7 @@ fun EntryEditor(
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (entry != null) {
+            if (entry != null && purchase == null) {
                 if (editingPrice) {
                     FuelPriceFields(priceInput) { priceInput = it }
                 } else {
@@ -309,6 +390,7 @@ fun EntryEditor(
                         bags = bags,
                         note = note.trim().ifEmpty { null },
                         price = price,
+                        purchaseId = purchase?.id,
                     )
                     onSave(updated) { success ->
                         saving = false
@@ -322,37 +404,42 @@ fun EntryEditor(
     }
 
     if (pickingDate) {
-        val picker = rememberDatePickerState(
-            initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-            yearRange = minOf(1900, date.year)..maxOf(2100, date.year),
-        )
-        DatePickerDialog(
-            onDismissRequest = { pickingDate = false },
-            confirmButton = {
-                TextButton(
-                    enabled = picker.selectedDateMillis != null,
-                    onClick = {
-                        picker.selectedDateMillis?.let { millis ->
-                            epochDay = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()
-                        }
-                        pickingDate = false
-                    },
-                ) { Text("Wybierz") }
-            },
-            dismissButton = { TextButton(onClick = { pickingDate = false }) { Text("Anuluj") } },
-        ) {
-            DatePicker(
-                state = picker,
-                title = { Text("Data wpisu", modifier = Modifier.padding(start = 24.dp, top = 16.dp)) },
-                headline = {
-                    val value = picker.selectedDateMillis?.let {
-                        Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
-                    }
-                    Text(value.polishDate(), modifier = Modifier.padding(start = 24.dp),
-                        style = MaterialTheme.typography.headlineMedium)
-                },
-            )
+        JournalDatePicker(date, "Data wpisu", onDismiss = { pickingDate = false }) {
+            epochDay = it.toEpochDay()
+            pickingDate = false
         }
+    }
+}
+
+@Composable
+internal fun JournalDatePicker(
+    date: LocalDate,
+    title: String,
+    onDismiss: () -> Unit,
+    onSelect: (LocalDate) -> Unit,
+) {
+    val picker = rememberDatePickerState(
+        initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        yearRange = minOf(1900, date.year)..maxOf(2100, date.year),
+    )
+    val value = picker.selectedDateMillis?.let {
+        Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+    }
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(enabled = value != null, onClick = { value?.let(onSelect) }) { Text("Wybierz") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Anuluj") } },
+    ) {
+        DatePicker(
+            state = picker,
+            title = { Text(title, modifier = Modifier.padding(start = 24.dp, top = 16.dp)) },
+            headline = {
+                Text(value.polishDate(), modifier = Modifier.padding(start = 24.dp),
+                    style = MaterialTheme.typography.headlineMedium)
+            },
+        )
     }
 }
 

@@ -4,8 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import pl.opalek.android.domain.BoilerField
 import pl.opalek.android.domain.Entry
 import pl.opalek.android.domain.FuelPrice
+import pl.opalek.android.domain.FuelPurchase
 import pl.opalek.android.domain.Season
 import pl.opalek.android.domain.SeasonJournal
 import java.io.StringWriter
@@ -19,15 +21,15 @@ class JournalCsvTest {
             5, "Jesień, zima", 90, 12, true, Instant.parse("2026-10-20T06:00:00Z"), FuelPrice(120_000, 25_000),
         )
         val entry = Entry(17, 5, LocalDate.of(2026, 11, 29), 7, "Ładunek \"opał\",\nzapamiętać", FuelPrice(3_000))
-        val data = listOf(SeasonJournal(season, listOf(entry)))
+        val data = JournalBackup(listOf(SeasonJournal(season, listOf(entry))), emptyMap())
         val csv = StringWriter().also { JournalCsv.write(data, it) }.toString()
         assertEquals(data, JournalCsv.read(("\uFEFF" + csv).reader()))
     }
 
     @Test
     fun `empty backup survives a round trip`() {
-        val csv = StringWriter().also { JournalCsv.write(emptyList(), it) }.toString()
-        assertEquals(emptyList<SeasonJournal>(), JournalCsv.read(csv.reader()))
+        val csv = StringWriter().also { JournalCsv.write(JournalBackup(emptyList(), emptyMap()), it) }.toString()
+        assertEquals(JournalBackup(emptyList(), emptyMap()), JournalCsv.read(csv.reader()))
     }
 
     @Test
@@ -37,10 +39,44 @@ class JournalCsvTest {
             sezon,4,,2026/2027,90,0,1,2026-10-25T00:00:00Z,,,
             wpis,1,4,,,,,,2026-11-29,5,
         """.trimIndent()
-        val journal = JournalCsv.read(csv.reader()).single()
+        val backup = JournalCsv.read(csv.reader())
+        assertNull(backup.boiler)
+        val journal = backup.journals.single()
         assertNull(journal.season.price)
         assertEquals(5, journal.entries.single().bags)
         assertNull(journal.entries.single().price)
+    }
+
+    @Test
+    fun `backup preserves purchases, priced entries and multiline boiler settings`() {
+        val date = LocalDate.of(2025, 11, 16)
+        val season = Season(5, "Sezon testowy", 32, active = true, price = FuelPrice(2_760))
+        val purchase = FuelPurchase(17, 5, date, "Dostawa testowa", 1_250_000, 32, 183_040)
+        val entry = Entry(11, 5, date.plusDays(1), 2, price = purchase.price, purchaseId = purchase.id)
+        val data = JournalBackup(
+            listOf(SeasonJournal(season, listOf(entry), listOf(purchase))),
+            mapOf(BoilerField.BOILER to "Model testowy", BoilerField.SCHEDULE to "07:15–09:00\n20:00–21:00"),
+        )
+        val csv = StringWriter().also { JournalCsv.write(data, it) }.toString()
+        assertEquals(data, JournalCsv.read(csv.reader()))
+
+        val missingPurchase = csv.lineSequence().filterNot { it.startsWith("zakup,") }.joinToString("\n")
+        assertThrows(InvalidBackup::class.java) { JournalCsv.read(missingPurchase.reader()) }
+    }
+
+    @Test
+    fun `imports priced v2 backups without a boiler profile or dated purchases`() {
+        val csv = """
+            typ,id,sezon_id,nazwa,zapas,dokupione,aktywny,utworzono,data,worki,notatka,cena_gr,masa_worka_g
+            sezon,4,,2026/2027,46,0,1,2026-10-25T00:00:00Z,,,,146000,22000
+            wpis,1,4,,,,,,2026-11-29,2,,2760,
+        """.trimIndent()
+        val backup = JournalCsv.read(csv.reader())
+        assertNull(backup.boiler)
+        val journal = backup.journals.single()
+        assertEquals(FuelPrice(146_000, 22_000), journal.season.price)
+        assertEquals(FuelPrice(2_760), journal.entries.single().price)
+        assertEquals(emptyList<FuelPurchase>(), journal.purchases)
     }
 
     @Test

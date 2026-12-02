@@ -67,10 +67,10 @@ internal data class FuelPriceInput(
     }
 }
 
-private fun inputDecimal(value: Long, scale: Int): String =
+internal fun inputDecimal(value: Long, scale: Int): String =
     BigDecimal.valueOf(value, scale).stripTrailingZeros().toPlainString().replace('.', ',')
 
-private fun scaledInteger(raw: String, scale: Int): Long? {
+internal fun scaledInteger(raw: String, scale: Int): Long? {
     val text = raw.trim().replace(',', '.')
     if (text.isEmpty() || text.length > 24 || text.any { it !in '0'..'9' && it != '.' }) return null
     val value = text.toBigDecimalOrNull() ?: return null

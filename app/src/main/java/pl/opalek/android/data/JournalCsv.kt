@@ -3,8 +3,10 @@ package pl.opalek.android.data
 import org.apache.commons.csv.CSVFormat
 import org.apache.commons.csv.CSVPrinter
 import org.apache.commons.csv.CSVRecord
+import pl.opalek.android.domain.BoilerField
 import pl.opalek.android.domain.Entry
 import pl.opalek.android.domain.FuelPrice
+import pl.opalek.android.domain.FuelPurchase
 import pl.opalek.android.domain.Season
 import pl.opalek.android.domain.SeasonJournal
 import java.io.IOException
@@ -13,35 +15,52 @@ import java.io.Writer
 import java.time.Instant
 import java.time.LocalDate
 
+data class JournalBackup(
+    val journals: List<SeasonJournal>,
+    val boiler: Map<BoilerField, String>? = null,
+)
+
 object JournalCsv {
     private val legacyHeader = listOf(
         "typ", "id", "sezon_id", "nazwa", "zapas", "dokupione", "aktywny",
         "utworzono", "data", "worki", "notatka",
     )
-    private val header = legacyHeader + listOf("cena_gr", "masa_worka_g")
+    private val priceHeader = legacyHeader + listOf("cena_gr", "masa_worka_g")
+    private val header = priceHeader + listOf(
+        "worki_w_stawce", "partia_id", "masa_zakupu_g", "zaplacono_gr", "w_zapasie_poczatkowym",
+    )
     private val format = CSVFormat.RFC4180
 
-    fun write(journals: List<SeasonJournal>, destination: Writer) {
+    fun write(backup: JournalBackup, destination: Writer) {
         val printer = CSVPrinter(destination, format)
         printer.printRecord(header)
-        journals.forEach { (season, entries) ->
+        backup.journals.forEach { (season, entries, purchases) ->
             printer.printRecord(
                 "sezon", season.id, "", season.name, season.initialStock, season.purchases,
                 if (season.active) "1" else "0", season.createdAt, "", "", "",
-                season.price?.amountGrosze, season.price?.bagWeightGrams,
+                season.price?.amountGrosze, season.price?.bagWeightGrams, season.price?.lotBags, "", "", "", "",
             )
+            purchases.sortedBy { it.id }.forEach { purchase ->
+                printer.printRecord(
+                    "zakup", purchase.id, season.id, purchase.name, "", "", "", "", purchase.date, purchase.bags, "",
+                    "", "", "", "", purchase.massGrams, purchase.paidGrosze, if (purchase.inOpeningStock) "1" else "0",
+                )
+            }
             entries.sortedBy { it.id }.forEach { entry ->
                 printer.printRecord(
                     "wpis", entry.id, season.id, "", "", "", "", "", entry.date, entry.bags, entry.note,
-                    entry.price?.amountGrosze, entry.price?.bagWeightGrams,
+                    entry.price?.amountGrosze, entry.price?.bagWeightGrams, entry.price?.lotBags, entry.purchaseId, "", "", "",
                 )
             }
+        }
+        backup.boiler.orEmpty().toSortedMap().forEach { (field, value) ->
+            printer.printRecord("kociol", "", "", field.name, "", "", "", "", "", "", value, "", "", "", "", "", "", "")
         }
         printer.flush()
     }
 
     @Throws(InvalidBackup::class)
-    fun read(source: Reader): List<SeasonJournal> {
+    fun read(source: Reader): JournalBackup {
         val reader = source.buffered()
         reader.mark(1)
         if (reader.read() != 0xFEFF) reader.reset()
@@ -49,34 +68,50 @@ object JournalCsv {
             format.parse(reader).use { parser ->
                 val records = parser.iterator()
                 val columns = if (records.hasNext()) records.next().toList() else emptyList()
-                if (columns != header && columns != legacyHeader) {
+                if (columns !in listOf(header, priceHeader, legacyHeader)) {
                     throw InvalidBackup("Brak nagłówka kopii CSV Opałka.")
                 }
-                val hasPrice = columns == header
+                val current = columns == header
+                val hasPrice = columns != legacyHeader
                 val seasons = linkedMapOf<Long, Season>()
                 val entries = linkedMapOf<Long, Entry>()
+                val purchases = linkedMapOf<Long, FuelPurchase>()
+                val boiler = mutableMapOf<BoilerField, String>()
                 for (record in records) {
                     try {
                         require(record.size() == columns.size)
+                        if (record[0] == "kociol" && current) {
+                            val field = BoilerField.valueOf(record[3])
+                            require(boiler.put(field, record[10]) == null)
+                            continue
+                        }
                         val id = record[1].toLong().also { require(it > 0) }
-                        val price = if (hasPrice) record.readPrice() else null
+                        val price = if (hasPrice) record.readPrice(current) else null
                         when (record[0]) {
                             "sezon" -> {
-                                val active = record[6]
-                                require(!seasons.containsKey(id) && active in listOf("0", "1"))
+                                require(!seasons.containsKey(id) && price?.lotBags == null)
                                 seasons[id] = Season(
                                     id, record[3].trim().also { require(it.isNotEmpty()) },
                                     record[4].toInt().also { require(it >= 0) },
                                     record[5].toInt().also { require(it >= 0) },
-                                    active == "1", Instant.parse(record[7]), price,
+                                    record.flag(6), Instant.parse(record[7]), price,
                                 )
                             }
                             "wpis" -> {
                                 require(!entries.containsKey(id))
+                                val purchaseId = if (current) record[14].ifEmpty { null }?.toLong() else null
+                                require(purchaseId == null || price?.lotBags != null)
                                 entries[id] = Entry(
                                     id, record[2].toLong(), LocalDate.parse(record[8]),
                                     record[9].toInt().also { require(it > 0) },
-                                    record[10].ifEmpty { null }, price,
+                                    record[10].ifEmpty { null }, price, purchaseId,
+                                )
+                            }
+                            "zakup" -> {
+                                require(current && !purchases.containsKey(id))
+                                purchases[id] = FuelPurchase(
+                                    id, record[2].toLong(), LocalDate.parse(record[8]), record[3].ifEmpty { null },
+                                    record[15].toLong(), record[9].toInt(), record[16].toLong(), record.flag(17),
                                 )
                             }
                             else -> error("Nieznany typ wiersza")
@@ -88,11 +123,21 @@ object JournalCsv {
                 if (seasons.isNotEmpty() && seasons.values.count { it.active } != 1) {
                     throw InvalidBackup("Kopia CSV musi zawierać jeden aktywny sezon.")
                 }
-                val bySeason = entries.values.groupBy { it.seasonId }
-                if (!seasons.keys.containsAll(bySeason.keys)) {
-                    throw InvalidBackup("Kopia CSV zawiera wpis przypisany do brakującego sezonu.")
+                val entriesBySeason = entries.values.groupBy { it.seasonId }
+                val purchasesBySeason = purchases.values.groupBy { it.seasonId }
+                if (!seasons.keys.containsAll(entriesBySeason.keys + purchasesBySeason.keys)) {
+                    throw InvalidBackup("Kopia CSV zawiera wpis lub zakup przypisany do brakującego sezonu.")
                 }
-                return seasons.values.map { SeasonJournal(it, bySeason[it.id].orEmpty()) }
+                if (entries.values.any { entry ->
+                        entry.purchaseId != null && purchases[entry.purchaseId]?.seasonId != entry.seasonId
+                    }
+                ) {
+                    throw InvalidBackup("Kopia CSV zawiera wpis przypisany do brakującej dostawy.")
+                }
+                val journals = seasons.values.map {
+                    SeasonJournal(it, entriesBySeason[it.id].orEmpty(), purchasesBySeason[it.id].orEmpty())
+                }
+                return JournalBackup(journals, if (current) boiler else null)
             }
         } catch (error: IOException) {
             throw InvalidBackup("Nie udało się odczytać pliku CSV.", error)
@@ -100,11 +145,19 @@ object JournalCsv {
             throw InvalidBackup("Kopia CSV ma nieprawidłowy format.", error)
         }
     }
-    private fun CSVRecord.readPrice(): FuelPrice? {
-        val amount = this[11].takeIf { it.isNotEmpty() }?.toLong()
-        val weight = this[12].takeIf { it.isNotEmpty() }?.toInt()
-        require(amount != null || weight == null)
-        return amount?.let { FuelPrice(it, weight) }
+
+    private fun CSVRecord.flag(index: Int): Boolean {
+        val value = this[index]
+        require(value == "0" || value == "1")
+        return value == "1"
+    }
+
+    private fun CSVRecord.readPrice(current: Boolean): FuelPrice? {
+        val amount = this[11].ifEmpty { null }?.toLong()
+        val weight = this[12].ifEmpty { null }?.toInt()
+        val lotBags = if (current) this[13].ifEmpty { null }?.toInt() else null
+        require(amount != null || (weight == null && lotBags == null))
+        return amount?.let { FuelPrice(it, weight, lotBags) }
     }
 }
 

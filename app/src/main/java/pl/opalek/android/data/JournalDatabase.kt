@@ -16,8 +16,10 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+import pl.opalek.android.domain.BoilerField
 import pl.opalek.android.domain.Entry
 import pl.opalek.android.domain.FuelPrice
+import pl.opalek.android.domain.FuelPurchase
 import pl.opalek.android.domain.Season
 import pl.opalek.android.domain.SeasonJournal
 import java.time.Instant
@@ -39,7 +41,7 @@ data class SeasonRow(
 fun Season.toRow() = SeasonRow(id, name, initialStock, purchases, active, createdAt.toString(), price)
 
 @Entity(
-    tableName = "entries",
+    tableName = "fuel_purchases",
     foreignKeys = [
         ForeignKey(
             entity = SeasonRow::class,
@@ -50,6 +52,49 @@ fun Season.toRow() = SeasonRow(id, name, initialStock, purchases, active, create
     ],
     indices = [Index("seasonId")],
 )
+data class FuelPurchaseRow(
+    @PrimaryKey(autoGenerate = true) val id: Long,
+    val seasonId: Long,
+    val epochDay: Long,
+    val name: String?,
+    val massGrams: Long,
+    val bags: Int,
+    val paidGrosze: Long,
+    val inOpeningStock: Boolean,
+) {
+    fun toPurchase() = FuelPurchase(
+        id, seasonId, LocalDate.ofEpochDay(epochDay), name, massGrams, bags, paidGrosze, inOpeningStock,
+    )
+}
+
+fun FuelPurchase.toRow() = FuelPurchaseRow(id, seasonId, date.toEpochDay(), name, massGrams, bags, paidGrosze, inOpeningStock)
+
+@Entity(tableName = "boiler_parameters")
+data class BoilerParameterRow(@PrimaryKey val field: String, val value: String)
+
+fun List<BoilerParameterRow>.toProfile(): Map<BoilerField, String> {
+    val values = associate { it.field to it.value }
+    return BoilerField.entries.mapNotNull { field -> values[field.name]?.let { field to it } }.toMap()
+}
+
+@Entity(
+    tableName = "entries",
+    foreignKeys = [
+        ForeignKey(
+            entity = SeasonRow::class,
+            parentColumns = ["id"],
+            childColumns = ["seasonId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = FuelPurchaseRow::class,
+            parentColumns = ["id"],
+            childColumns = ["purchaseId"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
+    ],
+    indices = [Index("seasonId"), Index("purchaseId")],
+)
 data class EntryRow(
     @PrimaryKey(autoGenerate = true) val id: Long,
     val seasonId: Long,
@@ -57,11 +102,12 @@ data class EntryRow(
     val bags: Int,
     val note: String?,
     @Embedded(prefix = "price_") val price: FuelPrice?,
+    val purchaseId: Long?,
 ) {
-    fun toEntry() = Entry(id, seasonId, LocalDate.ofEpochDay(epochDay), bags, note, price)
+    fun toEntry() = Entry(id, seasonId, LocalDate.ofEpochDay(epochDay), bags, note, price, purchaseId)
 }
 
-fun Entry.toRow() = EntryRow(id, seasonId, date.toEpochDay(), bags, note, price)
+fun Entry.toRow() = EntryRow(id, seasonId, date.toEpochDay(), bags, note, price, purchaseId)
 
 @Entity(tableName = "journal_preferences")
 data class JournalPreferences(
@@ -72,8 +118,9 @@ data class JournalPreferences(
 data class JournalRows(
     @Embedded val season: SeasonRow,
     @Relation(parentColumn = "id", entityColumn = "seasonId") val entries: List<EntryRow>,
+    @Relation(parentColumn = "id", entityColumn = "seasonId") val purchases: List<FuelPurchaseRow>,
 ) {
-    fun toJournal() = SeasonJournal(season.toSeason(), entries.map(EntryRow::toEntry))
+    fun toJournal() = SeasonJournal(season.toSeason(), entries.map(EntryRow::toEntry), purchases.map(FuelPurchaseRow::toPurchase))
 }
 
 @Dao
@@ -115,12 +162,33 @@ interface JournalDao {
     @Query("DELETE FROM seasons")
     suspend fun clearSeasons()
 
+    @Insert suspend fun addPurchase(purchase: FuelPurchaseRow): Long
+
+    @Update suspend fun updatePurchase(purchase: FuelPurchaseRow): Int
+
+    @Query("SELECT * FROM fuel_purchases WHERE id = :id")
+    suspend fun purchase(id: Long): FuelPurchaseRow?
+
+    @Query("DELETE FROM fuel_purchases WHERE id = :id")
+    suspend fun deletePurchase(id: Long): Int
+
+    @Query("SELECT * FROM boiler_parameters")
+    fun observeBoiler(): Flow<List<BoilerParameterRow>>
+
+    @Query("SELECT * FROM boiler_parameters")
+    suspend fun boiler(): List<BoilerParameterRow>
+
+    @Insert suspend fun insertBoiler(fields: List<BoilerParameterRow>)
+
+    @Query("DELETE FROM boiler_parameters")
+    suspend fun clearBoiler()
+
     @Insert suspend fun addEntry(entry: EntryRow): Long
     @Update suspend fun updateEntry(entry: EntryRow): Int
 
     @Query("""
         UPDATE entries
-        SET price_amountGrosze = :amountGrosze, price_bagWeightGrams = :bagWeightGrams
+        SET price_amountGrosze = :amountGrosze, price_bagWeightGrams = :bagWeightGrams, price_lotBags = NULL
         WHERE seasonId = :seasonId AND price_amountGrosze IS NULL
     """)
     suspend fun priceUnpricedEntries(seasonId: Long, amountGrosze: Long, bagWeightGrams: Int?)
@@ -133,9 +201,9 @@ interface JournalDao {
 }
 
 @Database(
-    entities = [SeasonRow::class, EntryRow::class, JournalPreferences::class],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    entities = [SeasonRow::class, EntryRow::class, JournalPreferences::class, FuelPurchaseRow::class, BoilerParameterRow::class],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class JournalDatabase : RoomDatabase() {
     abstract fun journalDao(): JournalDao

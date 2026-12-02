@@ -2,8 +2,8 @@ package pl.opalek.android.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -48,17 +48,18 @@ import pl.opalek.android.data.Settings
 
 private const val RepositoryUrl = "https://github.com/Seba882/opalek-android"
 
-private enum class BackupAction(val cloud: Boolean, val restore: Boolean) {
-    LOCAL_EXPORT(false, false), LOCAL_IMPORT(false, true),
-    DRIVE_EXPORT(true, false), DRIVE_IMPORT(true, true),
-}
+private const val DrivePackage = "com.google.android.apps.docs"
+private const val DriveDocumentsAuthority = "${DrivePackage}.storage"
+
+private enum class RestoreSource { LOCAL, DRIVE }
 
 @Composable
-fun SettingsScreen(settings: Settings, viewModel: JournalViewModel) {
+fun SettingsScreen(settings: Settings, viewModel: JournalViewModel, onBoiler: () -> Unit) {
     val context = LocalContext.current
     val resolver = context.contentResolver
     val links = LocalUriHandler.current
-    var pendingBackup by rememberSaveable { mutableStateOf<BackupAction?>(null) }
+    var pendingRestore by rememberSaveable { mutableStateOf<RestoreSource?>(null) }
+    var wrongDriveSource by rememberSaveable { mutableStateOf(false) }
     var threshold by rememberSaveable(settings.lowStockPercent) {
         mutableStateOf(settings.lowStockPercent.toString())
     }
@@ -75,36 +76,61 @@ fun SettingsScreen(settings: Settings, viewModel: JournalViewModel) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notificationsAllowed = granted
     }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    val localExport = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
         if (result.resultCode == Activity.RESULT_OK && uri != null) viewModel.export(uri, resolver)
     }
-    val import = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    val localImport = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
         if (result.resultCode == Activity.RESULT_OK && uri != null) viewModel.import(uri, resolver)
     }
-
-    fun openPicker(action: BackupAction) {
-        val intent = Intent(if (action.restore) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType(if (action.restore) "*/*" else "text/csv")
-        if (!action.restore) intent.putExtra(Intent.EXTRA_TITLE, "opalek-${java.time.LocalDate.now()}.csv")
-        if (!action.cloud) {
-            intent.putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-            if (Build.VERSION.SDK_INT >= 26) {
-                intent.putExtra(
-                    DocumentsContract.EXTRA_INITIAL_URI,
-                    DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download"),
-                )
+    val driveImport = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == Activity.RESULT_OK && uri != null) {
+            if (uri.scheme == "content" && uri.authority?.substringAfter('@') == DriveDocumentsAuthority) {
+                viewModel.import(uri, resolver)
+            } else {
+                wrongDriveSource = true
             }
         }
-        if (action.restore) import.launch(intent) else export.launch(intent)
+    }
+
+    fun openLocalPicker(restore: Boolean) {
+        val intent = Intent(if (restore) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(if (restore) "*/*" else "text/csv")
+            .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+            .putExtra(
+                DocumentsContract.EXTRA_INITIAL_URI,
+                DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download"),
+            )
+        if (!restore) intent.putExtra(Intent.EXTRA_TITLE, "opalek-${java.time.LocalDate.now()}.csv")
+        if (restore) localImport.launch(intent) else localExport.launch(intent)
+    }
+
+    fun openDrivePicker() {
+        driveImport.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"))
+    }
+
+    fun sendBackupToDrive() {
+        viewModel.exportToDrive { uri ->
+            val intent = Intent(Intent.ACTION_SEND)
+                .setPackage(DrivePackage)
+                .setType("text/csv")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .apply { clipData = ClipData.newRawUri("Kopia Opałka", uri) }
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(intent)
+        }
     }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        SettingsCard("Kocioł") {
+            OutlinedButton(onClick = onBoiler) { Text("Parametry kotła") }
+        }
         SettingsCard("Niski zapas") {
             val value = threshold.toIntOrNull()
             Text("Karta zapasu zmieni kolor, gdy zostanie mniej niż ustawiony procent dostępnych worków.")
@@ -123,17 +149,17 @@ fun SettingsScreen(settings: Settings, viewModel: JournalViewModel) {
             ) { Text("Zapisz próg") }
         }
         SettingsCard("Kopie zapasowe") {
-            Text("Plik CSV zawiera wszystkie sezony i wpisy.")
+            Text("Plik CSV zawiera sezony, wpisy, zakupy i parametry kotła.")
             Text("Na urządzeniu", style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { openPicker(BackupAction.LOCAL_EXPORT) }) { Text("Zapisz lokalnie") }
-                OutlinedButton(onClick = { pendingBackup = BackupAction.LOCAL_IMPORT }) { Text("Przywróć lokalnie") }
+                OutlinedButton(onClick = { openLocalPicker(restore = false) }) { Text("Zapisz lokalnie") }
+                OutlinedButton(onClick = { pendingRestore = RestoreSource.LOCAL }) { Text("Przywróć lokalnie") }
             }
             Text("Dysk Google", style = MaterialTheme.typography.titleMedium)
-            Text("Kopia korzysta z Dysku zalogowanego w systemowym wyborze plików.")
+            Text("W aplikacji Dysk Google wybierzesz konto i folder kopii.")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { pendingBackup = BackupAction.DRIVE_EXPORT }) { Text("Zapisz na Dysku") }
-                OutlinedButton(onClick = { pendingBackup = BackupAction.DRIVE_IMPORT }) { Text("Przywróć z Dysku") }
+                OutlinedButton(onClick = ::sendBackupToDrive) { Text("Zapisz na Dysku") }
+                OutlinedButton(onClick = { pendingRestore = RestoreSource.DRIVE }) { Text("Przywróć z Dysku") }
             }
         }
         SettingsCard("Przypomnienia") {
@@ -182,25 +208,39 @@ fun SettingsScreen(settings: Settings, viewModel: JournalViewModel) {
         }
     }
 
-    val action = pendingBackup
-    if (action != null) {
+    val source = pendingRestore
+    if (source != null) {
         AlertDialog(
-            onDismissRequest = { pendingBackup = null },
-            title = { Text(if (action.restore) "Przywrócić kopię CSV?" else "Zapis na Dysku Google") },
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("Przywrócić kopię CSV?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (action.restore) Text("Sezony i wpisy w pliku zastąpią wszystkie obecne dane dziennika.")
-                    if (action.cloud) {
-                        Text("Otwórz menu po lewej w wyborze plików i wybierz Dysk Google. Jeśli go brakuje, zainstaluj aplikację Dysk i zaloguj się w niej.")
+                    Text("Kopia zastąpi sezony, wpisy i zakupy. Kopie z wersji 1.2 przywracają także parametry kotła.")
+                    if (source == RestoreSource.DRIVE) {
+                        Text("Otwórz menu po lewej w wyborze plików, wybierz Dysk Google i wskaż plik CSV.")
                     }
                 }
             },
-            dismissButton = { TextButton(onClick = { pendingBackup = null }) { Text("Anuluj") } },
+            dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Anuluj") } },
             confirmButton = {
                 TextButton(onClick = {
-                    pendingBackup = null
-                    openPicker(action)
-                }) { Text(if (action.restore) "Wybierz kopię CSV" else "Wybierz miejsce zapisu") }
+                    pendingRestore = null
+                    if (source == RestoreSource.DRIVE) openDrivePicker() else openLocalPicker(restore = true)
+                }) { Text("Wybierz kopię CSV") }
+            },
+        )
+    }
+    if (wrongDriveSource) {
+        AlertDialog(
+            onDismissRequest = { wrongDriveSource = false },
+            title = { Text("Wybierz plik na Dysku Google") },
+            text = { Text("Otwórz menu po lewej i wybierz Dysk Google. Do pliku z telefonu użyj opcji Przywróć lokalnie.") },
+            dismissButton = { TextButton(onClick = { wrongDriveSource = false }) { Text("Anuluj") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    wrongDriveSource = false
+                    openDrivePicker()
+                }) { Text("Wybierz ponownie") }
             },
         )
     }

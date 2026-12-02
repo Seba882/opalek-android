@@ -2,7 +2,10 @@ package pl.opalek.android.data
 
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import pl.opalek.android.domain.BoilerField
 import pl.opalek.android.domain.Entry
+import pl.opalek.android.domain.FuelPurchase
 import pl.opalek.android.domain.HistoricalData
 import pl.opalek.android.domain.Season
 import pl.opalek.android.domain.SeasonJournal
@@ -20,6 +23,8 @@ data class JournalSnapshot(
 @Singleton
 class JournalRepository @Inject constructor(private val database: JournalDatabase) {
     private val dao = database.journalDao()
+
+    val boiler = dao.observeBoiler().map { it.toProfile() }
 
     val snapshot = combine(dao.observeJournals(), dao.observePreferences()) { journals, preferences ->
         JournalSnapshot(journals.map(JournalRows::toJournal), preferences != null, preferences?.lastBags ?: 1)
@@ -62,15 +67,42 @@ class JournalRepository @Inject constructor(private val database: JournalDatabas
         if (season.active) dao.newestSeasonId()?.let { dao.activate(it) }
     }
 
+    suspend fun savePurchase(purchase: FuelPurchase) = database.withTransaction {
+        if (purchase.id == 0L) {
+            dao.addPurchase(purchase.toRow())
+        } else {
+            check(dao.purchase(purchase.id)?.seasonId == purchase.seasonId)
+            check(dao.updatePurchase(purchase.toRow()) == 1)
+        }
+    }
+
+    suspend fun deletePurchase(id: Long) {
+        dao.deletePurchase(id)
+    }
+
+    suspend fun saveBoiler(fields: Map<BoilerField, String>) = database.withTransaction {
+        replaceBoiler(fields)
+    }
+
     suspend fun saveEntry(entry: Entry): Entry = database.withTransaction {
         require(entry.bags >= 1)
-        if (entry.id == 0L) {
-            val id = dao.addEntry(entry.toRow())
-            dao.savePreferences(JournalPreferences(lastBags = entry.bags))
-            entry.copy(id = id)
+        val existing = if (entry.id == 0L) null else checkNotNull(dao.entry(entry.id))
+        val purchase = entry.purchaseId?.let { id ->
+            checkNotNull(dao.purchase(id)).toPurchase().also { require(it.seasonId == entry.seasonId) }
+        }
+        val updated = if (purchase != null) {
+            val price = if (existing?.purchaseId == purchase.id) existing.price else purchase.price
+            entry.copy(price = price)
         } else {
-            check(dao.updateEntry(entry.toRow()) == 1)
             entry
+        }
+        if (existing == null) {
+            val id = dao.addEntry(updated.toRow())
+            dao.savePreferences(JournalPreferences(lastBags = updated.bags))
+            updated.copy(id = id)
+        } else {
+            check(dao.updateEntry(updated.toRow()) == 1)
+            updated
         }
     }
 
@@ -81,19 +113,34 @@ class JournalRepository @Inject constructor(private val database: JournalDatabas
     }
 
     suspend fun restoreEntry(entry: Entry) = database.withTransaction {
-        if (dao.season(entry.seasonId) != null) dao.addEntry(entry.toRow())
+        if (dao.season(entry.seasonId) != null) {
+            val purchaseId = entry.purchaseId?.takeIf { dao.purchase(it)?.seasonId == entry.seasonId }
+            dao.addEntry(entry.copy(purchaseId = purchaseId).toRow())
+        }
     }
 
-    suspend fun journals(): List<SeasonJournal> = dao.journals().map(JournalRows::toJournal)
+    suspend fun backup(): JournalBackup = database.withTransaction {
+        JournalBackup(dao.journals().map(JournalRows::toJournal), dao.boiler().toProfile())
+    }
 
     suspend fun activeJournal(): SeasonJournal? = dao.activeJournal()?.toJournal()
 
-    suspend fun replaceAll(journals: List<SeasonJournal>) = database.withTransaction {
+    suspend fun replaceAll(backup: JournalBackup) = database.withTransaction {
         dao.clearSeasons()
-        journals.forEach { journal ->
+        backup.journals.forEach { journal ->
             dao.addSeason(journal.season.toRow())
+            journal.purchases.forEach { dao.addPurchase(it.toRow()) }
             journal.entries.forEach { dao.addEntry(it.toRow()) }
         }
+        backup.boiler?.let { replaceBoiler(it) }
         dao.savePreferences(JournalPreferences())
+    }
+
+    private suspend fun replaceBoiler(fields: Map<BoilerField, String>) {
+        val rows = fields.mapNotNull { (field, value) ->
+            value.trim().takeIf(String::isNotEmpty)?.let { BoilerParameterRow(field.name, it) }
+        }
+        dao.clearBoiler()
+        dao.insertBoiler(rows)
     }
 }
