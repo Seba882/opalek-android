@@ -36,7 +36,7 @@ class JournalRepository @Inject constructor(private val database: JournalDatabas
         dao.savePreferences(JournalPreferences())
     }
 
-    suspend fun saveSeason(season: Season) = database.withTransaction {
+    suspend fun saveSeason(season: Season, applyPriceToUnpriced: Boolean) = database.withTransaction {
         require(season.name.isNotBlank() && season.initialStock >= 0 && season.purchases >= 0)
         if (season.id == 0L) {
             val id = dao.addSeason(season.copy(active = false).toRow())
@@ -44,6 +44,10 @@ class JournalRepository @Inject constructor(private val database: JournalDatabas
         } else {
             val current = checkNotNull(dao.season(season.id))
             dao.updateSeason(season.copy(active = current.active).toRow())
+            val price = season.price
+            if (applyPriceToUnpriced && price != null) {
+                dao.priceUnpricedEntries(season.id, price.amountGrosze, price.bagWeightGrams)
+            }
         }
     }
 

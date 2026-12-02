@@ -203,9 +203,14 @@ fun OpalekApp(viewModel: JournalViewModel) {
         )
     }
 
-    val editing = loaded?.journals?.firstOrNull { it.season.id == editSeasonId }?.season
+    val editing = loaded?.journals?.firstOrNull { it.season.id == editSeasonId }
     if (editSeasonId == 0L || editing != null) {
-        SeasonEditor(editing, onDismiss = { editSeasonId = null }, onSave = viewModel::saveSeason)
+        SeasonEditor(
+            season = editing?.season,
+            unpricedEntries = editing?.entries?.count { it.price == null } ?: 0,
+            onDismiss = { editSeasonId = null },
+            onSave = viewModel::saveSeason,
+        )
     }
 }
 

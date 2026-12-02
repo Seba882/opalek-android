@@ -68,8 +68,8 @@ class JournalViewModel @Inject constructor(
         noticeChannel.send(Notice("Usunięto wpis.") { repository.restoreEntry(deleted) })
     }
 
-    fun saveSeason(season: Season, onComplete: (Boolean) -> Unit) = action(onComplete) {
-        repository.saveSeason(season)
+    fun saveSeason(season: Season, applyPriceToUnpriced: Boolean, onComplete: (Boolean) -> Unit) = action(onComplete) {
+        repository.saveSeason(season, applyPriceToUnpriced)
         noticeChannel.send(Notice(if (season.id == 0L) "Utworzono sezon." else "Zapisano sezon."))
     }
 

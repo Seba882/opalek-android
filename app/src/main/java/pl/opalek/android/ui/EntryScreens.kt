@@ -179,6 +179,14 @@ private fun EntryDetails(entry: Entry, interval: Long?, showArrow: Boolean) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (showArrow) {
+                val cost = entry.cost
+                Text(
+                    if (cost == null) "Bez ceny" else "Koszt: ${polishMoney(cost)}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             if (entry.note != null) {
                 Text(entry.note, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -205,6 +213,13 @@ fun EntryEditor(
         mutableStateOf((entry?.date ?: today).toEpochDay())
     }
     var note by rememberSaveable(journal.season.id, entry?.id) { mutableStateOf(entry?.note.orEmpty()) }
+    var editingPrice by rememberSaveable(entry?.id) { mutableStateOf(false) }
+    var priceInput by rememberFuelPriceInput(entry?.id, entry?.price)
+    val price = when {
+        entry == null -> journal.season.price
+        editingPrice -> priceInput.price
+        else -> entry.price
+    }
     var pickingDate by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val date = LocalDate.ofEpochDay(epochDay)
@@ -252,6 +267,9 @@ fun EntryEditor(
                     AppIcon(R.drawable.ic_plus, "Dodaj jeden worek")
                 }
             }
+            if (price != null) {
+                Text("Koszt wpisu: ${polishMoney(price.costFor(bags))}", style = MaterialTheme.typography.titleMedium)
+            }
             Text("Data · ${date.polishDate()}", style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(date == today, { epochDay = today.toEpochDay() }, { Text("Dziś") },
@@ -272,16 +290,32 @@ fun EntryEditor(
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (entry != null) {
+                if (editingPrice) {
+                    FuelPriceFields(priceInput) { priceInput = it }
+                } else {
+                    TextButton(onClick = { editingPrice = true }) {
+                        Text(if (entry.price == null) "Ustaw cenę wpisu" else "Zmień cenę wpisu")
+                    }
+                }
+            }
             Button(
                 onClick = {
                     saving = true
-                    val updated = Entry(entry?.id ?: 0, journal.season.id, date, bags, note.trim().ifEmpty { null })
+                    val updated = Entry(
+                        id = entry?.id ?: 0,
+                        seasonId = journal.season.id,
+                        date = date,
+                        bags = bags,
+                        note = note.trim().ifEmpty { null },
+                        price = price,
+                    )
                     onSave(updated) { success ->
                         saving = false
                         if (success) onDismiss()
                     }
                 },
-                enabled = !saving && bags > 0,
+                enabled = !saving && bags > 0 && (!editingPrice || priceInput.valid),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             ) { Text(if (saving) "Zapisywanie…" else "Zapisz") }
         }

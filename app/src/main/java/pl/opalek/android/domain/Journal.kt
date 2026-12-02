@@ -1,5 +1,6 @@
 package pl.opalek.android.domain
 
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -12,6 +13,7 @@ data class Season(
     val purchases: Int = 0,
     val active: Boolean = false,
     val createdAt: Instant = Instant.now(),
+    val price: FuelPrice? = null,
 )
 
 data class Entry(
@@ -20,7 +22,10 @@ data class Entry(
     val date: LocalDate,
     val bags: Int,
     val note: String? = null,
-)
+    val price: FuelPrice? = null,
+) {
+    val cost: BigDecimal? get() = price?.costFor(bags)
+}
 
 data class SeasonJournal(val season: Season, val entries: List<Entry>)
 
@@ -34,6 +39,8 @@ data class SeasonStats(
     val daysPerBag: Double?,
     val bagsPerDay: Double?,
     val forecast: LocalDate?,
+    val recordedCost: BigDecimal?,
+    val entriesWithoutPrice: Int,
 ) {
     fun isLowStock(thresholdPercent: Int): Boolean =
         remaining < available * (thresholdPercent / 100.0)
@@ -70,6 +77,7 @@ fun SeasonJournal.statistics(): SeasonStats {
         null
     }
 
+    val costs = consumption.mapNotNull { it.cost }
     return SeasonStats(
         used = used,
         available = available,
@@ -80,6 +88,8 @@ fun SeasonJournal.statistics(): SeasonStats {
         daysPerBag = daysPerBag,
         bagsPerDay = if (days != 0L) used.toDouble() / days else null,
         forecast = forecast,
+        recordedCost = costs.takeIf { it.isNotEmpty() }?.sumOf { it },
+        entriesWithoutPrice = consumption.size - costs.size,
     )
 }
 

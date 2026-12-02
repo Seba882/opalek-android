@@ -75,6 +75,15 @@ fun StatisticsScreen(active: SeasonJournal?, journals: List<SeasonJournal>) {
             item(key = "summary") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionTitle("Sezon ${active.season.name}")
+                    StatisticsCard("Koszt wpisów") {
+                        Text(polishMoney(stats.recordedCost), style = MaterialTheme.typography.headlineMedium)
+                        if (stats.entriesWithoutPrice > 0) {
+                            Text(
+                                "Wpisy bez ceny: ${polishInteger(stats.entriesWithoutPrice.toLong())}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     Summary(active, stats)
                 }
             }
@@ -369,16 +378,20 @@ private fun StatisticsCard(title: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun ComparisonTable(comparisons: List<Pair<SeasonJournal, SeasonStats>>) {
-    val headings = listOf("Sezon", "Zapas", "Zużyto", "Pozostało", "%", "Dni palenia", "Dni/worek", "Worków/dzień")
+    val headings = listOf(
+        "Sezon", "Zapas", "Zużyto", "Pozostało", "%", "Dni palenia", "Dni/worek", "Worków/dzień", "Koszt wpisów",
+    )
     Column(Modifier.horizontalScroll(rememberScrollState())) {
         TableRow(headings, heading = true)
         comparisons.forEach { (journal, stats) ->
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            val cost = polishMoney(stats.recordedCost)
             TableRow(
                 listOf(
                     journal.season.name, polishInteger(journal.season.initialStock.toLong()),
                     polishInteger(stats.used), polishInteger(stats.remaining), polishPercent(stats.fractionUsed),
                     polishInteger(stats.burningDays), polishDecimal(stats.daysPerBag, 1), polishDecimal(stats.bagsPerDay, 2),
+                    if (stats.recordedCost != null && stats.entriesWithoutPrice > 0) "$cost (częściowo)" else cost,
                 ),
                 columnLabels = headings,
             )
@@ -391,7 +404,11 @@ private fun TableRow(values: List<String>, heading: Boolean = false, columnLabel
     val scale = maxOf(1f, LocalDensity.current.fontScale)
     Row(verticalAlignment = Alignment.CenterVertically) {
         values.forEachIndexed { index, value ->
-            val width = if (index == 0 || index == values.lastIndex) 111.dp else 86.dp
+            val width = when (index) {
+                values.lastIndex -> 144.dp
+                0, values.lastIndex - 1 -> 111.dp
+                else -> 86.dp
+            }
             val modifier = Modifier.width(width * scale).padding(end = 8.dp, top = 10.dp, bottom = 10.dp)
             Text(
                 text = value,

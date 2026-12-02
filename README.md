@@ -38,11 +38,17 @@ Zrzuty pokazują Opałek z wczytaną historią sezonów, dostępną przy pierwsz
 - **Sezony** pozwalają dodać sezon, zmienić zapas, dopisać zakup bez daty albo przełączyć aktywny sezon. Nowy sezon staje się aktywny od razu. Po usunięciu aktywnego sezonu aplikacja wybiera najnowszy z pozostałych.
 - **Ustawienia** zawierają próg niskiego zapasu, kopie zapasowe, opcjonalne przypomnienia i linki do aktualizacji. Widżet **Stan zapasu opału** dodasz z menu widżetów ekranu głównego. Przycisk **+ worki** otwiera formularz wpisu.
 
+## Koszt opału
+
+Wybierz **Sezony → Edytuj** i podaj cenę za worek albo cenę za tonę oraz masę jednego worka. Opałek zapisuje stawkę razem z nowym wpisem i pokazuje jego koszt w **Historii**. Zmiana ceny sezonu dotyczy kolejnych wpisów. Możesz uzupełnić starsze wpisy bez ceny zbiorczo lub skorygować cenę pojedynczego wpisu w Historii.
+
+W **Statystykach** suma obejmuje wpisy z zapisaną ceną, a obok pojawia się liczba wpisów bez ceny. Wpis rozliczany za tonę jest zaokrąglany do grosza po przeliczeniu masy wszystkich worków. Zapas i dokupione worki wprowadzone poza wpisami nie są częścią tej sumy.
+
 ## Kopie zapasowe
 
 - **Na urządzeniu.** Wybierz **Ustawienia → Kopie zapasowe → Zapisz lokalnie**, a następnie wskaż folder na telefonie. **Przywróć lokalnie** pozwala wskazać zapisany CSV.
 - **Na Dysku Google.** Wybierz **Zapisz na Dysku** albo **Przywróć z Dysku**. Otwórz menu miejsc w systemowym wyborze plików, dotknij **Dysk Google**, wybierz konto oraz folder lub plik. Ta opcja wymaga aplikacji Dysk zalogowanej na telefonie i dostępnej w systemowym wyborze plików.
-- **Przywracanie.** Poprawny plik zastępuje wszystkie sezony i wpisy w jednej operacji. CSV jest kodowany w UTF-8 i zawiera daty ISO, identyfikatory sezonów i wpisów oraz notatki.
+- **Przywracanie.** Poprawny plik zastępuje wszystkie sezony i wpisy w jednej operacji. CSV jest kodowany w UTF-8 i zawiera daty ISO, identyfikatory, notatki i zapisane ceny. Opałek odczytuje też starsze pliki CSV bez cen.
 
 ## Obliczenia zgodne z Excelem
 

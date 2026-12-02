@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -28,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import pl.opalek.android.R
@@ -103,14 +106,19 @@ fun SeasonsScreen(
 @Composable
 fun SeasonEditor(
     season: Season?,
+    unpricedEntries: Int,
     onDismiss: () -> Unit,
-    onSave: (Season, (Boolean) -> Unit) -> Unit,
+    onSave: (Season, Boolean, (Boolean) -> Unit) -> Unit,
 ) {
     val today = currentDate()
     var name by rememberSaveable(season?.id) { mutableStateOf(season?.name ?: suggestedSeasonName(today)) }
     var stock by rememberSaveable(season?.id) { mutableStateOf(season?.initialStock?.toString().orEmpty()) }
     var purchases by rememberSaveable(season?.id) { mutableStateOf((season?.purchases ?: 0).toString()) }
     var saving by remember { mutableStateOf(false) }
+    var priceInput by rememberFuelPriceInput(season?.id, season?.price)
+    var applyPrice by rememberSaveable(season?.id) { mutableStateOf(false) }
+    val price = priceInput.price
+    val canBackfill = price != null && unpricedEntries > 0
     val stockCount = stock.toIntOrNull()
     val purchaseCount = if (purchases.isEmpty()) 0 else purchases.toIntOrNull()
 
@@ -138,18 +146,31 @@ fun SeasonEditor(
                 } else {
                     Text("Nowy sezon stanie się aktywny.")
                 }
+                FuelPriceFields(priceInput) { priceInput = it }
+                if (canBackfill) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .toggleable(value = applyPrice, role = Role.Checkbox, onValueChange = { applyPrice = it }),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = applyPrice, onCheckedChange = null)
+                        Text("Uzupełnij cenę w starszych wpisach ($unpricedEntries)")
+                    }
+                }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Anuluj") } },
         confirmButton = {
             TextButton(
-                enabled = !saving && name.isNotBlank() && stockCount != null && purchaseCount != null,
+                enabled = !saving && name.isNotBlank() && stockCount != null && purchaseCount != null && priceInput.valid,
                 onClick = {
-                    if (stockCount != null && purchaseCount != null) {
+                    if (stockCount != null && purchaseCount != null && priceInput.valid) {
                         saving = true
-                        val updated = season?.copy(name = name.trim(), initialStock = stockCount, purchases = purchaseCount)
-                            ?: Season(name = name.trim(), initialStock = stockCount)
-                        onSave(updated) { success ->
+                        val updated = season?.copy(
+                            name = name.trim(), initialStock = stockCount, purchases = purchaseCount, price = price,
+                        ) ?: Season(name = name.trim(), initialStock = stockCount, price = price)
+                        onSave(updated, canBackfill && applyPrice) { success ->
                             saving = false
                             if (success) onDismiss()
                         }

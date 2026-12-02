@@ -23,6 +23,9 @@ fun polishDecimal(value: Double?, digits: Int): String =
         }.format(BigDecimal.valueOf(it))
     } ?: "—"
 
+fun polishMoney(value: BigDecimal?): String =
+    value?.let { NumberFormat.getCurrencyInstance(polish).format(it) } ?: "—"
+
 fun polishPercent(value: Double?): String =
     value?.let { "${polishDecimal(it * 100, 1)}%" } ?: "—"
 

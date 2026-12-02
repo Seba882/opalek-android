@@ -1,5 +1,6 @@
 package pl.opalek.android.data
 
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Embedded
@@ -16,6 +17,7 @@ import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import pl.opalek.android.domain.Entry
+import pl.opalek.android.domain.FuelPrice
 import pl.opalek.android.domain.Season
 import pl.opalek.android.domain.SeasonJournal
 import java.time.Instant
@@ -29,11 +31,12 @@ data class SeasonRow(
     val purchases: Int,
     val active: Boolean,
     val createdAt: String,
+    @Embedded(prefix = "price_") val price: FuelPrice?,
 ) {
-    fun toSeason() = Season(id, name, initialStock, purchases, active, Instant.parse(createdAt))
+    fun toSeason() = Season(id, name, initialStock, purchases, active, Instant.parse(createdAt), price)
 }
 
-fun Season.toRow() = SeasonRow(id, name, initialStock, purchases, active, createdAt.toString())
+fun Season.toRow() = SeasonRow(id, name, initialStock, purchases, active, createdAt.toString(), price)
 
 @Entity(
     tableName = "entries",
@@ -53,11 +56,12 @@ data class EntryRow(
     val epochDay: Long,
     val bags: Int,
     val note: String?,
+    @Embedded(prefix = "price_") val price: FuelPrice?,
 ) {
-    fun toEntry() = Entry(id, seasonId, LocalDate.ofEpochDay(epochDay), bags, note)
+    fun toEntry() = Entry(id, seasonId, LocalDate.ofEpochDay(epochDay), bags, note, price)
 }
 
-fun Entry.toRow() = EntryRow(id, seasonId, date.toEpochDay(), bags, note)
+fun Entry.toRow() = EntryRow(id, seasonId, date.toEpochDay(), bags, note, price)
 
 @Entity(tableName = "journal_preferences")
 data class JournalPreferences(
@@ -114,6 +118,13 @@ interface JournalDao {
     @Insert suspend fun addEntry(entry: EntryRow): Long
     @Update suspend fun updateEntry(entry: EntryRow): Int
 
+    @Query("""
+        UPDATE entries
+        SET price_amountGrosze = :amountGrosze, price_bagWeightGrams = :bagWeightGrams
+        WHERE seasonId = :seasonId AND price_amountGrosze IS NULL
+    """)
+    suspend fun priceUnpricedEntries(seasonId: Long, amountGrosze: Long, bagWeightGrams: Int?)
+
     @Query("SELECT * FROM entries WHERE id = :id")
     suspend fun entry(id: Long): EntryRow?
 
@@ -121,7 +132,11 @@ interface JournalDao {
     suspend fun deleteEntry(id: Long): Int
 }
 
-@Database(entities = [SeasonRow::class, EntryRow::class, JournalPreferences::class], version = 1)
+@Database(
+    entities = [SeasonRow::class, EntryRow::class, JournalPreferences::class],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class JournalDatabase : RoomDatabase() {
     abstract fun journalDao(): JournalDao
 }
