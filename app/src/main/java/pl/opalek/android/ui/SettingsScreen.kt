@@ -175,7 +175,6 @@ fun SettingsScreen(settings: Settings, viewModel: JournalViewModel) {
             }
         }
         SettingsCard("Aktualizacje") {
-            Text("Zaloguj się na GitHubie, aby otworzyć repozytorium i pobrać nową wersję.")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { links.openUri(RepositoryUrl) }) { Text("Repozytorium") }
                 OutlinedButton(onClick = { links.openUri("$RepositoryUrl/releases/latest") }) { Text("Sprawdź aktualizacje") }

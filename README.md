@@ -4,7 +4,7 @@ Opałek to dziennik zużycia worków opału w sezonach grzewczych. Działa na An
 
 ## Instalacja i aktualizacje na telefonie
 
-1. Otwórz najnowsze wydanie w przeglądarce na telefonie i zaloguj się na konto z dostępem do repozytorium. [Najnowsze wydanie](https://github.com/Seba882/opalek-android/releases/latest)
+1. Otwórz najnowsze wydanie w przeglądarce na telefonie. [Najnowsze wydanie](https://github.com/Seba882/opalek-android/releases/latest)
 2. W sekcji **Assets** dotknij **opalek.apk**. Po pobraniu otwórz plik z powiadomienia lub z folderu **Pobrane**.
 3. Jeśli Android poprosi o pozwolenie na instalowanie aplikacji z tego źródła, wejdź w **Ustawienia** i włącz **Zezwalaj z tego źródła** dla przeglądarki lub menedżera plików. Wróć do instalatora i dotknij **Zainstaluj**.
 4. Otwórz Opałek. Wybierz **Importuj historię**, aby wczytać 70 wpisów z pięciu przygotowanych sezonów, albo **Nie importuj**, aby zacząć od pustego dziennika.
